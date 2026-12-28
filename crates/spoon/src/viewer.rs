@@ -3,11 +3,12 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use adw::{gdk, gio, glib, gtk};
 
+use crate::i18n::gettext;
 use crate::moving;
 use crate::util::texture;
 use crate::window::Window;
@@ -127,6 +128,24 @@ impl Viewer {
         self.scroll.add_controller(drag);
     }
 
+    /// Shows the picture in a file's bytes, unless it was closed meanwhile.
+    pub async fn show(this: Weak<Self>, bytes: Vec<u8>) {
+        let moves = this
+            .upgrade()
+            .is_none_or(|v| moving::play(&v.picture, &bytes));
+        if moves {
+            return;
+        }
+        let shown = texture(bytes).await;
+        let Some(this) = this.upgrade() else { return };
+        if shown.is_none() {
+            let broken = gtk::Image::from_icon_name("image-missing-symbolic");
+            broken.set_pixel_size(64);
+            this.scroll.set_child(Some(&broken));
+        }
+        this.picture.set_paintable(shown.as_ref());
+    }
+
     fn center(&self) -> (f64, f64) {
         let (w, h) = (self.scroll.width(), self.scroll.height());
         (f64::from(w) / 2.0, f64::from(h) / 2.0)
@@ -139,6 +158,11 @@ impl Viewer {
         };
         let zoom = zoom.clamp(1.0, MOST);
         let before = self.zoom.replace(zoom);
+        // Fingers move about in it then, not back to the chat.
+        let page = self.scroll.ancestor(adw::NavigationPage::static_type());
+        if let Some(page) = page.and_downcast::<adw::NavigationPage>() {
+            page.set_can_pop(zoom <= 1.0);
+        }
         let size = (
             f64::from(shown.intrinsic_width()),
             f64::from(shown.intrinsic_height()),
@@ -177,33 +201,72 @@ impl Viewer {
     }
 }
 
-/// Shows a file that isn't sent yet.
-pub fn show_file(window: &Rc<Window>, name: &str, path: &Path) {
-    let viewer = Viewer::new();
-    let picture = viewer.picture.clone();
+/// Shows something to look at over the window: as a dialog where there's room
+/// for one, and otherwise as a page that fills it, which a dialog never does.
+pub fn present(
+    window: &Rc<Window>,
+    title: &str,
+    buttons: &[&gtk::Button],
+    content: &impl IsA<gtk::Widget>,
+    closed: impl Fn() + 'static,
+) {
     let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&viewer.scroll));
+    let header = adw::HeaderBar::new();
+    view.add_top_bar(&header);
+    view.set_content(Some(content));
+    let narrow = window.is_narrow();
+    if narrow {
+        // Its own, as the usual one goes while a swipe doesn't lead back.
+        header.set_show_back_button(false);
+        let back = gtk::Button::builder()
+            .icon_name("go-previous-symbolic")
+            .tooltip_text(gettext("Back"))
+            .build();
+        let pages = window.pages.downgrade();
+        back.connect_clicked(move |_| {
+            if let Some(pages) = pages.upgrade() {
+                pages.pop();
+            }
+        });
+        header.pack_start(&back);
+    }
+    for button in buttons {
+        header.pack_start(*button);
+    }
+    if narrow {
+        let page = adw::NavigationPage::builder()
+            .title(title)
+            .child(&view)
+            .css_classes(["viewer"])
+            .build();
+        page.connect_hidden(move |_| closed());
+        window.pages.push(&page);
+        return;
+    }
     let dialog = adw::Dialog::builder()
-        .title(name)
+        .title(title)
         .content_width(1000)
         .content_height(800)
         .child(&view)
         .css_classes(["viewer"])
         .build();
+    dialog.connect_closed(move |_| closed());
     dialog.present(Some(&window.window));
-    // What the gestures are about has to last as long as the dialog.
-    let keep = RefCell::new(Some(viewer));
-    dialog.connect_closed(move |_| {
+}
+
+/// Shows a file that isn't sent yet.
+pub fn show_file(window: &Rc<Window>, name: &str, path: &Path) {
+    let viewer = Viewer::new();
+    // What the gestures are about has to last as long as it's shown.
+    let keep = RefCell::new(Some(viewer.clone()));
+    present(window, name, &[], &viewer.scroll, move || {
         keep.take();
     });
-    let path = path.to_owned();
+    let (viewer, path) = (Rc::downgrade(&viewer), path.to_owned());
     glib::spawn_future_local(async move {
         let read = gio::spawn_blocking(move || std::fs::read(path)).await;
-        if let Ok(Ok(bytes)) = read
-            && !moving::play(&picture, &bytes)
-        {
-            picture.set_paintable(texture(&bytes).as_ref());
+        if let Ok(Ok(bytes)) = read {
+            Viewer::show(viewer, bytes).await;
         }
     });
 }

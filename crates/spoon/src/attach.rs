@@ -211,7 +211,7 @@ impl Files {
                 Kind::Other => return,
             };
             if let Some(path) = shown {
-                let read = gio::spawn_blocking(move || gdk::Texture::from_filename(path).ok());
+                let read = gio::spawn_blocking(move || util::decode(&std::fs::read(path).ok()?));
                 file.picture.replace(read.await.ok().flatten());
             }
             if let Some(this) = this.upgrade() {

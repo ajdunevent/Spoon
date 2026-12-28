@@ -84,13 +84,14 @@ fn button(label: &str, class: &str) -> gtk::Button {
 }
 
 /// A QR code, always dark on white: scanners don't care for themes.
-fn code_picture(width: u32, squares: &[u8]) -> gtk::DrawingArea {
+/// `size` is that of each square: the larger, the easier to scan.
+fn code_picture(width: u32, squares: &[u8], size: u32) -> gtk::DrawingArea {
     // The empty edge is part of the code.
     const EDGE: u32 = 4;
     let side = width + 2 * EDGE;
     let area = gtk::DrawingArea::builder()
-        .content_width(260)
-        .content_height(260)
+        .content_width((side * size) as i32)
+        .content_height((side * size) as i32)
         .halign(gtk::Align::Center)
         .build();
     area.update_property(&[gtk::accessible::Property::Label(&gettext("QR Code"))]);
@@ -403,7 +404,8 @@ impl Dialog {
             .spacing(12)
             .build();
         if width > 0 {
-            column.append(&code_picture(width, &squares));
+            let size = if self.window.is_narrow() { 5 } else { 7 };
+            column.append(&code_picture(width, &squares, size));
         }
         if can_scan && crate::capture::has_camera().await {
             let scan = button(&gettext("_Scan With This Device"), "suggested-action");
@@ -495,8 +497,17 @@ impl Dialog {
             .spacing(12)
             .halign(gtk::Align::Center)
             .build();
-        buttons.append(&no);
-        buttons.append(&yes);
+        // Too wide for a phone side by side.
+        if self.window.is_narrow() {
+            buttons.set_orientation(gtk::Orientation::Vertical);
+            for button in [&yes, &no] {
+                button.set_halign(gtk::Align::Fill);
+                buttons.append(button);
+            }
+        } else {
+            buttons.append(&no);
+            buttons.append(&yes);
+        }
         let column = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(18)

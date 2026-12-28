@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io::Read;
 
 use adw::prelude::*;
-use adw::{gdk, glib, gtk};
+use adw::{gdk, gio, glib, gtk};
 use spoon_dbus::{AccountProxy, Dict};
 
 use crate::client::run;
@@ -49,8 +49,41 @@ pub fn read(fd: zbus::zvariant::OwnedFd) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub fn texture(bytes: &[u8]) -> Option<gdk::Texture> {
+/// The picture in a file's bytes, read away from the window's thread.
+pub async fn texture(bytes: Vec<u8>) -> Option<gdk::Texture> {
+    gio::spawn_blocking(move || decode(&bytes)).await.ok()?
+}
+
+/// GTK reads PNG and JPEG itself. For others, in a Flatpak, it needs a helper
+/// that doesn't start everywhere, so those that can be are read here.
+pub fn decode(bytes: &[u8]) -> Option<gdk::Texture> {
+    use image::ImageFormat::{Gif, WebP};
+    let kind = image::guess_format(bytes).ok();
+    if matches!(kind, Some(Gif | WebP))
+        && let Some(picture) = decode_here(bytes)
+    {
+        return Some(picture);
+    }
     gdk::Texture::from_bytes(&glib::Bytes::from(bytes)).ok()
+}
+
+fn decode_here(bytes: &[u8]) -> Option<gdk::Texture> {
+    use image::{DynamicImage, ImageDecoder, ImageReader};
+    let reader = ImageReader::new(std::io::Cursor::new(bytes));
+    let mut decoder = reader.with_guessed_format().ok()?.into_decoder().ok()?;
+    let turn = decoder.orientation().ok()?;
+    let mut picture = DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(turn);
+    let picture = picture.into_rgba8();
+    let (width, height) = picture.dimensions();
+    let texture = gdk::MemoryTexture::new(
+        i32::try_from(width).ok()?,
+        i32::try_from(height).ok()?,
+        gdk::MemoryFormat::R8g8b8a8,
+        &glib::Bytes::from_owned(picture.into_raw()),
+        width as usize * 4,
+    );
+    Some(texture.upcast())
 }
 
 thread_local! {
@@ -91,7 +124,10 @@ pub fn load_picture(
             read(fd).ok()
         })
         .await;
-        let picture = bytes.and_then(|b| texture(&b));
+        let picture = match bytes {
+            Some(bytes) => texture(bytes).await,
+            None => None,
+        };
         AVATARS.with_borrow_mut(|a| a.insert(uri, picture.clone()));
         show(picture);
     });

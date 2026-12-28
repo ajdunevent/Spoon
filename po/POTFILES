@@ -36,4 +36,5 @@ crates/spoon/src/poll.rs
 crates/spoon/src/prefs.rs
 crates/spoon/src/profile.rs
 crates/spoon/src/verify.rs
+crates/spoon/src/viewer.rs
 crates/spoon/src/window.rs

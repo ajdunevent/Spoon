@@ -11,6 +11,7 @@ mod call;
 mod capture;
 mod chat;
 mod client;
+mod codes;
 mod complete;
 mod composer;
 mod details;

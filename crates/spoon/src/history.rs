@@ -386,13 +386,24 @@ impl History {
     }
 
     pub fn scroll_to_end(&self) {
+        self.stop();
         self.imp().target.take();
         self.imp().stuck.set(true);
         self.queue_allocate();
     }
 
+    /// Ends a flick that's still gliding, which would go on from where it was.
+    fn stop(&self) {
+        let around = self.ancestor(gtk::ScrolledWindow::static_type());
+        if let Some(around) = around.and_downcast::<gtk::ScrolledWindow>() {
+            around.set_kinetic_scrolling(false);
+            around.set_kinetic_scrolling(true);
+        }
+    }
+
     /// Shows a row, with some room above it.
     pub fn scroll_to(&self, row: &gtk::Box) {
+        self.stop();
         let row = row.clone().upcast();
         self.imp().target.replace(Some((row, 0.25)));
         self.queue_allocate();

@@ -6,7 +6,7 @@ use std::future::Future;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use adw::{glib, gtk};
+use adw::{gio, glib, gtk};
 use spoon_dbus::Dict;
 
 use crate::client::{self, run};
@@ -86,7 +86,10 @@ where
                 button.set_sensitive(false);
                 let call = set(path.to_string_lossy().into_owned());
                 if w.try_call(call).await.is_some() {
-                    let shown = adw::gdk::Texture::from_file(&file).ok();
+                    let read = gio::spawn_blocking(move || {
+                        crate::util::decode(&std::fs::read(path).ok()?)
+                    });
+                    let shown = read.await.ok().flatten();
                     avatar.set_custom_image(shown.as_ref());
                     remove.set_visible(true);
                 }

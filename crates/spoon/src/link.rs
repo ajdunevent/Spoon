@@ -108,8 +108,12 @@ fn fill(
         glib::spawn_future_local(async move {
             let bytes =
                 run(async move { read(account.get_avatar(&picture).await.ok()?).ok() }).await;
+            let picture = match bytes {
+                Some(bytes) => texture(bytes).await,
+                None => None,
+            };
             let Some(shown) = weak.upgrade() else { return };
-            match bytes.and_then(|b| texture(&b)) {
+            match picture {
                 Some(picture) => shown.set_paintable(Some(&picture)),
                 None => shown.set_visible(false),
             }

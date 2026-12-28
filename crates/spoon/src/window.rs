@@ -181,6 +181,8 @@ pub struct Window {
     /// This device isn't verified.
     verify_banner: adw::Banner,
     banner_waiting: Cell<bool>,
+    /// What fills the window: the chats, and at times something over them.
+    pub pages: adw::NavigationView,
     toasts: adw::ToastOverlay,
     entries: RefCell<HashMap<String, Entry>>,
     pub accounts: RefCell<Vec<Rc<Account>>>,
@@ -459,7 +461,9 @@ impl Window {
             }
         });
         let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&split));
+        let pages = adw::NavigationView::new();
+        pages.add(&adw::NavigationPage::new(&split, "Spoon"));
+        toasts.set_child(Some(&pages));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title("Spoon")
@@ -489,6 +493,7 @@ impl Window {
             banner,
             verify_banner,
             banner_waiting: Cell::new(false),
+            pages,
             toasts,
             entries: RefCell::default(),
             accounts: RefCell::default(),
@@ -1129,7 +1134,7 @@ impl Window {
                     self.set_room(account, room);
                 }
                 for id in removed {
-                    self.remove_room(&key(account.path.as_str(), &id));
+                    self.room_gone(account, &id);
                 }
                 self.update_sidebar();
                 return;
@@ -1734,12 +1739,53 @@ impl Window {
         if self.spaces.borrow_mut().remove(key).is_some() {
             self.show_spaces();
         }
-        if let Some(entry) = self.entries.borrow_mut().remove(key) {
+        self.unlist(key);
+        self.close_room(key);
+    }
+
+    fn unlist(&self, key: &str) {
+        // Not in the condition, which would hold on to the list meanwhile.
+        let entry = self.entries.borrow_mut().remove(key);
+        if let Some(entry) = entry {
             self.list.remove(&entry.row);
             self.show_ringing();
         }
         self.drafts.borrow_mut().remove(key);
         self.files.borrow_mut().remove(key);
+    }
+
+    /// The user isn't in a room any more. If someone else saw to that, what
+    /// they were reading stays.
+    fn room_gone(self: &Rc<Self>, account: &Rc<Account>, id: &str) {
+        let key = key(account.path.as_str(), id);
+        let joined = |c: &Chat| text(&c.room(), "membership") == "joined";
+        let reading =
+            self.is_open(&key) && self.open.borrow().as_ref().is_some_and(|(_, c)| joined(c));
+        if !reading {
+            self.remove_room(&key);
+            return;
+        }
+        self.unlist(&key);
+        let (weak, rooms, id) = (Rc::downgrade(self), account.rooms.clone(), id.to_owned());
+        glib::spawn_future_local(async move {
+            let removed = run(async move { rooms.was_removed(&id).await }).await;
+            let Some(this) = weak.upgrade() else { return };
+            // Back in it already.
+            if this.knows(&key) {
+                return;
+            }
+            if !removed.unwrap_or(false) {
+                this.close_room(&key);
+            } else if this.is_open(&key)
+                && let Some((_, chat)) = &*this.open.borrow()
+            {
+                chat.show_removed();
+            }
+        });
+    }
+
+    /// Shows no chat instead of this one, and on a phone the list.
+    fn close_room(&self, key: &str) {
         if self.is_open(key) {
             self.open.take();
             self.split.set_content(Some(&self.placeholder));
@@ -2090,11 +2136,15 @@ impl Entry {
         let invited = text(room, "membership") == "invited";
         let asked = text(room, "membership") == "knocked";
         let draft = text(room, "draft").replace('\n', " ");
+        let drafted = !invited
+            && !asked
+            && !open
+            && (!draft.trim().is_empty() || number(room, "draft-files") > 0);
         let preview = if invited {
             gettext("Invitation")
         } else if asked {
             gettext("Asked to join")
-        } else if !open && (!draft.trim().is_empty() || number(room, "draft-files") > 0) {
+        } else if drafted {
             let files = u32::try_from(number(room, "draft-files")).unwrap_or(0);
             let what = match (draft.trim(), files) {
                 ("", 0 | 1) => gettext("a file"),
@@ -2105,7 +2155,7 @@ impl Entry {
                 (draft, 0) => draft.to_owned(),
                 (draft, _) => format!("📎 {draft}"),
             };
-            fill(&gettext("Draft: {message}"), &[("message", &what)])
+            what
         } else {
             let line = text(room, "preview");
             match text(room, "preview-sender").as_str() {
@@ -2116,7 +2166,13 @@ impl Entry {
                 ),
             }
         };
-        self.preview.set_label(&preview);
+        if drafted {
+            let word = glib::markup_escape_text(&gettext("Draft:"));
+            let what = glib::markup_escape_text(&preview);
+            self.preview.set_markup(&format!("<b>{word}</b> {what}"));
+        } else {
+            self.preview.set_text(&preview);
+        }
 
         // How many for what's meant for the user, and a dot for the rest.
         let count = count(room);
@@ -2137,5 +2193,6 @@ impl Entry {
         };
         toggle(self.badge.upcast_ref(), "dot", label.is_empty());
         toggle(self.row.upcast_ref(), "unread", unread);
+        toggle(self.preview.upcast_ref(), "draft", drafted);
     }
 }

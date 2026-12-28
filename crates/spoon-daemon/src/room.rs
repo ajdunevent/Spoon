@@ -240,6 +240,8 @@ struct Shared {
     /// The newest messages.
     live: Arc<Timeline>,
     items: Mutex<Items>,
+    /// Held while going somewhere else in the room.
+    going: tokio::sync::Mutex<()>,
     /// Held while loading: one thing at a time.
     loading: tokio::sync::Mutex<()>,
     page: Page,
@@ -630,6 +632,7 @@ pub async fn open(
             live: newest,
             ..Default::default()
         }),
+        going: Default::default(),
         loading: Default::default(),
         page,
     });
@@ -881,6 +884,12 @@ impl RoomInterface {
         at: &str,
     ) -> zbus::fdo::Result<(String, bool)> {
         let _working = access::check(&header)?;
+        let _going = self.shared.going.lock().await;
+        if at == "newest" {
+            // It's there already, so there's no waiting for what is loading.
+            self.shared.switch(None).await;
+            return Ok((String::new(), true));
+        }
         let _loading = self.shared.loading.lock().await;
         if let Some(root) = at.strip_prefix("thread:") {
             let root = EventId::parse(root).map_err(failed)?;
@@ -892,7 +901,6 @@ impl RoomInterface {
         }
         let read = at == "read";
         let target = match at {
-            "newest" => None,
             "read" => self.shared.last_read().await,
             id => Some(EventId::parse(id).map_err(failed)?),
         };

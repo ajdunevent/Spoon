@@ -45,6 +45,7 @@ button.message-menu { opacity: 0.45; min-width: 24px; min-height: 24px; padding:
 button.message-menu:hover { opacity: 1; }
 .message-unencrypted { color: @error_color; }
 .undecryptable { font-style: italic; opacity: 0.7; }
+.conversation-row .draft { font-style: italic; }
 .bubble .quote {
   border-left: 3px solid alpha(currentColor, 0.5);
   padding-left: 6px; margin-bottom: 2px; opacity: 0.85;
@@ -125,10 +126,10 @@ button.readers .readers-more {
 button.readers .under avatar:not(.image) image { opacity: 0; }
 .chat-history > .message-row { transition: background-color 600ms ease-out; border-radius: 12px; }
 .chat-history > .message-row.found { background-color: alpha(@accent_bg_color, 0.18); }
-.to-newest { margin: 12px; }
 .to-newest-count {
   background-color: @accent_bg_color; color: @accent_fg_color;
   border-radius: 999px; padding: 1px 6px; font-size: smaller; font-weight: bold;
+  min-width: 6px;
 }
 
 /* Several things that happened, shown as one line. */
@@ -238,7 +239,7 @@ button.account-icon.chosen { background-color: alpha(@accent_bg_color, 0.25); }
 .menu-checks > checkbutton:hover { background-color: alpha(currentColor, 0.07); }
 
 /* Pictures and videos to look at are on dark, whatever the rest is on. */
-dialog.viewer toolbarview, dialog.viewer toolbarview headerbar { background-color: #1d1d20; color: white; }
+.viewer toolbarview, .viewer toolbarview headerbar { background-color: #1d1d20; color: white; }
 
 /* Files that go with the next message. */
 .attached-picture { border-radius: 14px; }

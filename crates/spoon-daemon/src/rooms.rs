@@ -24,6 +24,7 @@ use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::join_rules::{
     AllowRule, JoinRule, Restricted, RoomJoinRulesEventContent,
 };
+use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::tombstone::RoomTombstoneEventContent;
 use matrix_sdk::ruma::events::space::child::{SpaceChildEventContent, SyncSpaceChildEvent};
 use matrix_sdk::ruma::events::space::parent::SpaceParentEventContent;
@@ -1337,6 +1338,27 @@ impl Rooms {
     ) -> zbus::fdo::Result<()> {
         let _working = access::check(&header)?;
         self.room(room)?.leave().await.map_err(failed)
+    }
+
+    async fn was_removed(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        room: &str,
+    ) -> zbus::fdo::Result<bool> {
+        let _working = access::check(&header)?;
+        let room = self.room(room)?;
+        if !matches!(room.state(), RoomState::Left | RoomState::Banned) {
+            return Ok(false);
+        }
+        let me = room.own_user_id();
+        let member = room.get_member_no_sync(me).await.map_err(failed)?;
+        Ok(member.is_some_and(|m| {
+            let out = matches!(
+                m.membership(),
+                MembershipState::Leave | MembershipState::Ban
+            );
+            out && m.event().sender() != me
+        }))
     }
 
     /// The ID of the direct chat with a user, made if there is none.

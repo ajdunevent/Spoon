@@ -470,6 +470,9 @@ pub trait Rooms {
 
     /// Leave, or decline an invitation.
     fn leave_room(&self, room: &str) -> zbus::Result<()>;
+    /// Whether the user isn't in a room any more because someone else removed
+    /// or banned them.
+    fn was_removed(&self, room: &str) -> zbus::Result<bool>;
 
     /// The ID of the direct chat with a user, made if there is none.
     fn start_chat(&self, user_id: &str) -> zbus::Result<String>;

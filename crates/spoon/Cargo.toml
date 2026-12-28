@@ -38,3 +38,6 @@ gnome-51 = ["adw/v1_10", "adw/gtk_v4_24"]
 
 [build-dependencies]
 glib-build-tools = "0.22"
+
+[dev-dependencies]
+qrcode = { version = "0.15", default-features = false }

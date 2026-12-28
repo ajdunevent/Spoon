@@ -3,13 +3,13 @@
   <!-- A message with a spoon in it, its handle bent up and over the bowl:
        there is no spoon. -->
   <defs>
-    <linearGradient id="color" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="14" y2="110"><stop offset="0.0" stop-color="#b8e612"/><stop offset="0.125" stop-color="#aae332"/><stop offset="0.25" stop-color="#92dd4e"/><stop offset="0.375" stop-color="#74d465"/><stop offset="0.5" stop-color="#52c878"/><stop offset="0.625" stop-color="#2cba87"/><stop offset="0.75" stop-color="#00a891"/><stop offset="0.875" stop-color="#009495"/><stop offset="1.0" stop-color="#007f92"/></linearGradient>
-    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="14" y2="50"><stop offset="0" stop-color="#f4ff9a" stop-opacity=".22"/><stop offset="1" stop-color="#f4ff9a" stop-opacity="0"/></linearGradient>
+    <linearGradient id="color" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="18" y2="115"><stop offset="0.0" stop-color="#b8e612"/><stop offset="0.125" stop-color="#aae332"/><stop offset="0.25" stop-color="#92dd4e"/><stop offset="0.375" stop-color="#74d465"/><stop offset="0.5" stop-color="#52c878"/><stop offset="0.625" stop-color="#2cba87"/><stop offset="0.75" stop-color="#00a891"/><stop offset="0.875" stop-color="#009495"/><stop offset="1.0" stop-color="#007f92"/></linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="18" y2="54"><stop offset="0" stop-color="#f4ff9a" stop-opacity=".22"/><stop offset="1" stop-color="#f4ff9a" stop-opacity="0"/></linearGradient>
     <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="27.0" y2="98.0"><stop offset="0" stop-color="#2f3a47"/><stop offset=".6" stop-color="#3a4654"/><stop offset="1" stop-color="#5b6876"/></linearGradient>
     <linearGradient id="steel" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="27.0" y2="91.4"><stop offset="0" stop-color="#55636f"/><stop offset="0.34" stop-color="#b4bfca"/><stop offset="0.62" stop-color="#ffffff"/><stop offset="1" stop-color="#c2ccd6"/></linearGradient>
     <linearGradient id="hollow" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="68.5" y2="89.7"><stop offset="0" stop-color="#4f5d6b"/><stop offset="1" stop-color="#e6ebf0"/></linearGradient>
     <linearGradient id="over" gradientUnits="userSpaceOnUse" x1="42.9" x2="74.3" y1="25.0" y2="43.8"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c3cdd7"/></linearGradient>
-    <path id="bubble" d="M34 14H94C115.5 14 120 18.5 120 40V79C120 100.5 115.5 105 94 105H22L8 112V40C8 18.5 12.5 14 34 14Z"/>
+    <path id="bubble" d="M34 18H94C115.5 18 120 22.5 120 44V84C120 105.5 115.5 110 94 110H22L8 117V44C8 22.5 12.5 18 34 18Z"/>
     <clipPath id="clip"><use href="#bubble"/></clipPath>
   </defs>
 
@@ -17,6 +17,7 @@
   <use href="#bubble" fill="url(#color)"/>
   <use href="#bubble" fill="none" stroke="url(#rim)" stroke-width="4" clip-path="url(#clip)"/>
 
+  <g transform="translate(0 4.5)">
   <!-- The metal's thickness, then the handle's underside with the rim of
        the bowl, and the hollow in it. -->
   <path fill="url(#edge)" d="M25.05 42.46C25.04 50.06 29.22 57.31 34.15 62.82C35.79 64.65 37.59 66.31 39.43 67.94C40.82 69.18 42.24 70.40 43.67 71.59C44.65 72.41 45.72 73.17 46.59 74.10C46.79 75.07 46.63 75.56 46.62 76.53C46.62 77.45 46.56 78.41 46.64 79.33C46.76 80.66 47.53 83.16 48.18 84.33C50.58 88.59 55.04 91.55 59.37 93.55C68.59 97.81 83.62 100.02 93.13 95.74C95.22 94.80 97.30 93.41 98.55 91.44C98.93 90.84 99.12 90.17 99.32 89.49C100.00 87.30 99.97 86.59 99.93 84.32C99.87 80.96 97.35 78.28 94.91 76.25C88.50 70.93 79.61 67.95 71.42 66.96C69.57 66.74 67.70 66.62 65.83 66.62C64.79 66.61 63.72 66.74 62.68 66.63C61.98 66.56 61.31 66.35 60.62 66.23C53.49 64.96 47.93 62.29 43.20 56.71C41.54 54.75 40.09 52.61 38.93 50.31C36.58 45.68 35.30 40.21 36.45 35.05C36.96 32.77 37.97 30.60 39.49 28.82C39.94 28.29 40.54 27.85 40.87 27.25C40.93 27.15 40.91 27.02 40.95 26.91C40.92 26.79 40.96 26.67 40.92 26.56C40.69 25.93 40.20 25.30 39.61 24.99C39.50 24.94 39.37 24.96 39.26 24.92C38.63 25.08 39.19 24.80 38.59 25.09C38.01 25.37 35.44 27.56 34.73 28.11C29.19 32.47 25.06 34.53 25.05 42.46Z"/>
@@ -25,4 +26,5 @@
   <!-- The handle's end, where it comes over: its thickness and its face. -->
   <path fill="#2f3a47" d="M29.70 32.22C29.74 32.32 29.69 32.46 29.75 32.56C29.97 32.97 30.91 34.19 31.27 34.48C31.35 34.56 31.50 34.53 31.59 34.59C32.85 33.94 34.03 33.27 35.43 32.94C42.44 31.30 50.67 35.55 56.37 39.29C60.94 42.28 64.81 46.17 70.76 45.71C72.40 45.59 74.00 45.04 75.22 43.90C75.74 43.42 76.12 42.84 76.52 42.26C77.51 40.86 78.29 39.57 78.27 37.79C78.25 35.79 77.35 33.88 76.10 32.37C74.97 31.01 73.51 30.00 72.08 29.00C67.32 25.66 62.00 22.91 56.29 21.65C52.99 20.92 49.53 20.71 46.20 21.39C44.48 21.74 42.81 22.34 41.28 23.19C39.04 24.45 36.37 26.83 34.29 28.46C33.28 29.26 32.27 30.05 31.26 30.84C30.81 31.20 30.28 31.53 29.88 31.93C29.80 32.01 29.77 32.13 29.70 32.22Z"/>
   <path fill="url(#over)" d="M32.98 30.02C33.09 30.06 33.12 30.23 33.24 30.25C33.71 30.32 35.35 29.88 36.00 29.81C36.93 29.72 37.87 29.71 38.80 29.76C41.37 29.91 43.90 30.53 46.32 31.39C49.74 32.62 52.97 34.33 56.04 36.26C60.90 39.32 65.38 43.88 71.53 43.82C73.05 43.81 74.60 43.47 75.85 42.58C77.44 41.47 78.29 39.71 78.27 37.78C78.24 35.78 77.34 33.86 76.08 32.35C74.95 30.99 73.49 29.98 72.05 28.98C67.37 25.71 62.17 23.00 56.57 21.71C53.50 21.01 50.29 20.74 47.16 21.22C42.78 21.89 40.62 23.49 37.25 26.14C36.71 26.56 33.28 29.13 33.11 29.39C32.63 30.13 33.14 29.22 32.98 30.02Z"/>
+  </g>
 </svg>

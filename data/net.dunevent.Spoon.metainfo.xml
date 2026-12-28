@@ -56,6 +56,22 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.1" date="2026-12-28">
+      <description>
+        <p>Fixes from the first day.</p>
+        <ul>
+          <li>Leaving a room closes it, and the list of chats keeps up afterward</li>
+          <li>If you’re removed from a room, Spoon says so and keeps its messages</li>
+          <li>The button to the newest messages works while the list is still moving, and its count no longer covers the arrow</li>
+          <li>WebP and GIF pictures open everywhere</li>
+          <li>Pictures and videos fill the screen on phones</li>
+          <li>Verification codes scan from farther away, and Spoon’s own code is larger</li>
+          <li>The buttons for comparing emoji fit on phones</li>
+          <li>Drafts stand out in the list of chats</li>
+          <li>The app icon lines up better with others</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-27">
       <description>
         <p>The first release of Spoon, a chat app for Matrix that keeps working with no window open. Calls are still early: please report what doesn’t work.</p>

@@ -1543,6 +1543,8 @@ async fn people_and_rooms() {
         flag(&s, "can-ban").then_some(())
     })
     .await;
+    let garden_id = text(&rooms[0], "id");
+    assert!(!rolf_rooms.was_removed(&garden_id).await.unwrap());
     garden.remove_member("@rolf:localhost", "").await.unwrap();
     wait_for("Rolf to be out", || async {
         let members = garden.get_members().await.unwrap();
@@ -1559,6 +1561,11 @@ async fn people_and_rooms() {
     })
     .await;
     assert!(rolf_rooms.join_room("#garden:localhost").await.is_err());
+    wait_for("Rolf to know that he's out", || async {
+        let removed = rolf_rooms.was_removed(&garden_id).await.unwrap();
+        removed.then_some(())
+    })
+    .await;
     garden
         .set_banned("@rolf:localhost", false, "")
         .await
@@ -1829,6 +1836,7 @@ async fn rooms_old_and_new() {
     };
     theirs.leave_room(&id).await.unwrap();
     left(true).await;
+    assert!(!theirs.was_removed(&id).await.unwrap());
     theirs.join_room(&id).await.unwrap();
     left(false).await;
     theirs.leave_room(&id).await.unwrap();

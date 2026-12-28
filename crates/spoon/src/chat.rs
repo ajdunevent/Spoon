@@ -27,7 +27,7 @@ use crate::people::{self, Person};
 use crate::player::Playable;
 use crate::rich::Rich;
 use crate::util::{flag, load_avatar, load_picture, number, size, spinner, text, texture};
-use crate::viewer::Viewer;
+use crate::viewer::{self, Viewer};
 use crate::window::{Account, CloneDict, Window};
 use crate::{capture, link, location, moving, poll};
 use crate::{details, player, text as markup_text, util};
@@ -45,6 +45,27 @@ const GROUP: i64 = 10 * 60 * 1000;
 /// Parts of the text that stand for people, and their Matrix IDs. Also names of
 /// emoji that are pictures, with their URIs.
 pub type Mentions = Vec<(String, String)>;
+
+/// The button to the newest messages: how far from the bottom and the side,
+/// how far from its middle the count begins, and how near the side that gets.
+const TO_NEWEST_MARGIN: i32 = 12;
+const TO_NEWEST_EDGE: i32 = 20;
+const TO_NEWEST_INTO: i32 = 8;
+const TO_NEWEST_COUNT_EDGE: i32 = 4;
+
+/// Puts the count at the button's lower right, beside its icon, as in Piopio.
+/// It grows to the right, and where that's off the edge, the button makes way.
+fn place_count(count: &gtk::Label, button: &gtk::Button) {
+    // What they ask for includes their margins.
+    let width = |w: &gtk::Widget| {
+        w.measure(gtk::Orientation::Horizontal, -1).1 - w.margin_start() - w.margin_end()
+    };
+    let from_middle = width(button.upcast_ref()) / 2 - TO_NEWEST_INTO;
+    let count_width = width(count.upcast_ref());
+    let edge = TO_NEWEST_EDGE.max(count_width + TO_NEWEST_COUNT_EDGE - from_middle);
+    button.set_margin_end(edge);
+    count.set_margin_end(edge + from_middle - count_width);
+}
 
 /// The pictures of those who have read a message: how large, how far apart,
 /// and how many.
@@ -145,6 +166,8 @@ pub struct Chat {
     composer_clamp: adw::Clamp,
     /// Instead of the message box, in a room that was replaced.
     replaced_bar: gtk::Box,
+    /// And in one the user was removed from.
+    removed_bar: gtk::Label,
     send: gtk::Button,
     /// Whether messages go encrypted, and what that means.
     lock: gtk::MenuButton,
@@ -198,6 +221,7 @@ pub struct Chat {
     finder: RefCell<Option<Rc<Finder>>>,
     /// Shows the pinned messages; enabled when there are any.
     pinned: gio::SimpleAction,
+    leave: gio::SimpleAction,
     /// What the user may do in the room, as `GetSettings` says.
     rights: RefCell<Dict>,
     may_encrypt: Cell<bool>,
@@ -320,28 +344,23 @@ impl Chat {
         let to_newest_count = gtk::Label::builder()
             .css_classes(["to-newest-count"])
             .halign(gtk::Align::End)
-            .valign(gtk::Align::Start)
-            .margin_end(4)
+            .valign(gtk::Align::End)
+            .margin_bottom(TO_NEWEST_MARGIN)
             .can_target(false)
             .visible(false)
             .build();
         let to_newest = gtk::Button::builder()
             .icon_name("go-bottom-symbolic")
             .tooltip_text(gettext("Newest Messages"))
-            .css_classes(["circular", "osd", "to-newest"])
-            .build();
-        let corner = gtk::Overlay::builder()
-            .child(&to_newest)
+            .css_classes(["circular", "osd"])
             .halign(gtk::Align::End)
             .valign(gtk::Align::End)
+            .margin_bottom(TO_NEWEST_MARGIN)
+            .margin_end(TO_NEWEST_EDGE)
+            .visible(false)
             .build();
-        corner.add_overlay(&to_newest_count);
-        to_newest
-            .bind_property("visible", &corner, "visible")
-            .sync_create()
-            .build();
-        to_newest.set_visible(false);
-        shown.add_overlay(&corner);
+        shown.add_overlay(&to_newest);
+        shown.add_overlay(&to_newest_count);
 
         let typing_label = gtk::Label::builder()
             .xalign(0.0)
@@ -459,6 +478,16 @@ impl Chat {
             .css_classes(["pill", "suggested-action"])
             .build();
         replaced_bar.append(&to_new);
+        let removed_bar = gtk::Label::builder()
+            .label(gettext("You’re no longer in this room"))
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .margin_top(18)
+            .margin_bottom(18)
+            .margin_start(12)
+            .margin_end(12)
+            .visible(false)
+            .build();
 
         let loading = spinner();
         loading.set_halign(gtk::Align::Center);
@@ -482,6 +511,7 @@ impl Chat {
         content.append(&panel.widget);
         content.append(&composer_bar);
         content.append(&replaced_bar);
+        content.append(&removed_bar);
 
         let view = adw::ToolbarView::builder()
             .top_bar_style(adw::ToolbarStyle::Raised)
@@ -523,6 +553,7 @@ impl Chat {
             composer_bar,
             composer_clamp,
             replaced_bar,
+            removed_bar,
             send: send.clone(),
             lock,
             lock_note,
@@ -560,6 +591,7 @@ impl Chat {
             call_all: Rc::default(),
             finder: RefCell::default(),
             pinned: gio::SimpleAction::new("pinned", None),
+            leave: gio::SimpleAction::new("leave", None),
             rights: RefCell::default(),
             may_encrypt: Cell::new(false),
             identity_bar,
@@ -635,10 +667,9 @@ impl Chat {
         let f = on!(|this| this.search());
         search.connect_activate(move |_, _| f());
         actions.add_action(&search);
-        let leave = gio::SimpleAction::new("leave", None);
         let f = on!(|this| this.confirm_leave());
-        leave.connect_activate(move |_, _| f());
-        actions.add_action(&leave);
+        self.leave.connect_activate(move |_, _| f());
+        actions.add_action(&self.leave);
         let f = on!(|this| this.show_pinned());
         self.pinned.connect_activate(move |_, _| f());
         self.pinned.set_enabled(false);
@@ -812,6 +843,18 @@ impl Chat {
         });
         let f = on!(|this| this.go_to_newest());
         self.to_newest.connect_clicked(move |_| f());
+        // While what's below moves, GTK sends the button motion of the mouse,
+        // which ends a tap. This listens to fingers alone.
+        let tap = gtk::GestureClick::builder().touch_only(true).build();
+        tap.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let f = on!(|this| this.go_to_newest());
+        tap.connect_released(move |tap, _, x, y| {
+            if tap.widget().is_some_and(|button| button.contains(x, y)) {
+                tap.set_state(gtk::EventSequenceState::Claimed);
+                f();
+            }
+        });
+        self.to_newest.add_controller(tap);
         let weak = Rc::downgrade(self);
         self.history.connect_resized(move || {
             let Some(this) = weak.upgrade() else { return };
@@ -1107,6 +1150,11 @@ impl Chat {
         let outside = invited || asked;
         self.composer_bar.set_visible(!outside && !replaced);
         self.replaced_bar.set_visible(!outside && replaced);
+        if self.removed_bar.is_visible() {
+            self.removed_bar.set_visible(false);
+            self.leave.set_enabled(true);
+            self.fetch_rights();
+        }
         if membership == text(&before, "membership") {
             // The count can come after the message it's about.
             self.mark_read();
@@ -1121,6 +1169,17 @@ impl Chat {
             let this = Rc::downgrade(self);
             glib::spawn_future_local(async move { Self::open(this).await });
         }
+    }
+
+    /// Someone removed the user: there's only what was said until then.
+    pub fn show_removed(self: &Rc<Self>) {
+        self.set_mode(Mode::New, "");
+        self.rights.take();
+        self.show_call();
+        self.composer_bar.set_visible(false);
+        self.replaced_bar.set_visible(false);
+        self.removed_bar.set_visible(true);
+        self.leave.set_enabled(false);
     }
 
     /// Goes to the room that replaced this one, joining it if need be.
@@ -1539,13 +1598,7 @@ impl Chat {
             }
             _ => this.history.scroll_to_end(),
         }
-        // Once it's laid out.
-        let weak = Rc::downgrade(&this);
-        glib::timeout_add_local_once(Duration::from_millis(100), move || {
-            if let Some(this) = weak.upgrade() {
-                this.scrolled();
-            }
-        });
+        this.scrolled_soon();
     }
 
     /// Shows only a thread.
@@ -2580,7 +2633,10 @@ impl Chat {
                 {
                     return;
                 }
-                let texture = bytes.and_then(|b| texture(&b));
+                let texture = match bytes {
+                    Some(bytes) => texture(bytes).await,
+                    None => None,
+                };
                 if let (Some(this), Some(t)) = (this.upgrade(), &texture) {
                     this.pictures.borrow_mut().insert(key, t.clone());
                 }
@@ -2665,8 +2721,6 @@ impl Chat {
             return;
         };
         let viewer = Viewer::new();
-        let picture = viewer.picture.clone();
-        let header = adw::HeaderBar::new();
         let save = gtk::Button::builder()
             .icon_name("floppy-symbolic")
             .tooltip_text(gettext("Save As…"))
@@ -2675,25 +2729,17 @@ impl Chat {
             .icon_name("edit-copy-symbolic")
             .tooltip_text(gettext("Copy Image"))
             .build();
-        header.pack_start(&save);
-        header.pack_start(&copy);
         let waiting = spinner();
         waiting.set_size_request(32, 32);
         waiting.set_halign(gtk::Align::Center);
         waiting.set_valign(gtk::Align::Center);
         let content = gtk::Overlay::builder().child(&viewer.scroll).build();
         content.add_overlay(&waiting);
-        let view = adw::ToolbarView::new();
-        view.add_top_bar(&header);
-        view.set_content(Some(&content));
-        let dialog = adw::Dialog::builder()
-            .title(name)
-            .content_width(1000)
-            .content_height(800)
-            .child(&view)
-            .css_classes(["viewer"])
-            .build();
-        dialog.present(Some(&window.window));
+        // What the gestures are about has to last as long as it's shown.
+        let keep = RefCell::new(Some(viewer.clone()));
+        viewer::present(&window, name, &[&save, &copy], &content, move || {
+            keep.take();
+        });
         let (weak, i, n) = (Rc::downgrade(self), id.to_owned(), name.to_owned());
         save.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -2706,12 +2752,8 @@ impl Chat {
                 this.copy_image(&i);
             }
         });
-        // What the gestures are about has to last as long as the dialog.
-        let keep = RefCell::new(Some(viewer));
-        dialog.connect_closed(move |_| {
-            keep.take();
-        });
         let id = id.to_owned();
+        let viewer = Rc::downgrade(&viewer);
         glib::spawn_future_local(async move {
             let fetched = window.try_call(async move { proxy.get_media(&id, false).await });
             let fetched = fetched.await;
@@ -2719,9 +2761,7 @@ impl Chat {
             let Some(bytes) = fetched.and_then(|fd| util::read(fd).ok()) else {
                 return;
             };
-            if !moving::play(&picture, &bytes) {
-                picture.set_paintable(texture(&bytes).as_ref());
-            }
+            Viewer::show(viewer, bytes).await;
         });
     }
 
@@ -2871,7 +2911,9 @@ impl Chat {
             .build();
         let sent = id.starts_with('$');
         let readable = text(m, "type") != "undecryptable";
-        if sent && readable {
+        // Nothing can be changed any more after being removed.
+        let inside = !self.removed_bar.is_visible();
+        if inside && sent && readable {
             let line = gtk::Box::builder().homogeneous(true).build();
             for emoji in ["👍", "❤️", "😂", "😮", "😢", "🎉"] {
                 let button = gtk::Button::builder()
@@ -2959,7 +3001,7 @@ impl Chat {
                 }),
             );
         }
-        if sent && readable {
+        if inside && sent && readable {
             let (i, name) = (own_id.clone(), text(m, "sender-name"));
             let quoted = if body.is_empty() {
                 text(m, "filename")
@@ -2991,7 +3033,7 @@ impl Chat {
                 );
             }
         }
-        if flag(m, "editable") {
+        if inside && flag(m, "editable") {
             let (i, b, pictures) = (own_id.clone(), body.clone(), pictures_in(m));
             let (label, about) = match (m.contains_key("filename"), body.is_empty()) {
                 (false, _) => (gettext("Edit"), gettext("Editing")),
@@ -3009,7 +3051,7 @@ impl Chat {
                 }),
             );
         }
-        if sent && flag(m, "own") && text(m, "type") == "poll" && !flag(m, "poll-ended") {
+        if inside && sent && flag(m, "own") && text(m, "type") == "poll" && !flag(m, "poll-ended") {
             let (i, outcome) = (own_id.clone(), poll::outcome(m));
             add(
                 "poll-end-symbolic",
@@ -3098,7 +3140,7 @@ impl Chat {
             );
         }
         let others = sent && flag(&self.rights.borrow(), "can-delete");
-        if flag(m, "own") || others {
+        if inside && (flag(m, "own") || others) {
             let i = own_id.clone();
             add(
                 "user-trash-symbolic",
@@ -3488,7 +3530,8 @@ impl Chat {
         glib::spawn_future_local(async move {
             let fetched = window.try_call(async move { proxy.get_media(&id, false).await });
             let Some(fd) = fetched.await else { return };
-            if let Some(picture) = util::read(fd).ok().and_then(|b| texture(&b)) {
+            let Ok(bytes) = util::read(fd) else { return };
+            if let Some(picture) = texture(bytes).await {
                 window.window.clipboard().set_texture(&picture);
                 window.toast(&gettext("Image copied"));
             }
@@ -4139,6 +4182,16 @@ impl Chat {
         self.update_to_newest();
     }
 
+    /// After going somewhere, once that's laid out.
+    fn scrolled_soon(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(Duration::from_millis(100), move || {
+            if let Some(this) = weak.upgrade() {
+                this.scrolled();
+            }
+        });
+    }
+
     /// Tells the server how far the user has read, if they can see it: the
     /// last message on screen, a moment after scrolling stops.
     pub fn mark_read(self: &Rc<Self>) {
@@ -4208,6 +4261,7 @@ impl Chat {
         let away = !live || self.history.pages_below() > 0.5;
         self.to_newest.set_visible(away);
         if !away {
+            self.to_newest_count.set_visible(false);
             return;
         }
         let count = if live {
@@ -4228,6 +4282,7 @@ impl Chat {
         };
         self.to_newest_count.set_label(&label);
         self.to_newest_count.set_visible(count > 0);
+        place_count(&self.to_newest_count, &self.to_newest);
     }
 
     fn new_poll(self: &Rc<Self>) {
@@ -4246,7 +4301,7 @@ impl Chat {
     fn go_to_newest(self: &Rc<Self>) {
         if self.live.get() {
             self.history.scroll_to_end();
-            self.scrolled();
+            self.scrolled_soon();
         } else {
             glib::spawn_future_local(Self::go(Rc::downgrade(self), Place::Newest));
         }

@@ -8,6 +8,7 @@ use adw::gtk;
 use adw::prelude::*;
 
 use crate::i18n::gettext;
+use crate::viewer;
 use crate::window::Window;
 
 /// Something to play, from a file that is only in memory.
@@ -37,26 +38,14 @@ pub fn show_video(
     save: impl Fn() + 'static,
 ) -> impl FnOnce(Playable) + 'static {
     let video = gtk::Video::builder().autoplay(true).vexpand(true).build();
-    let header = adw::HeaderBar::new();
     let button = gtk::Button::builder()
         .icon_name("floppy-symbolic")
         .tooltip_text(gettext("Save As…"))
         .build();
     button.connect_clicked(move |_| save());
-    header.pack_start(&button);
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(&video));
-    let dialog = adw::Dialog::builder()
-        .title(name)
-        .content_width(1000)
-        .content_height(800)
-        .child(&view)
-        .css_classes(["viewer"])
-        .build();
     let playing: Rc<RefCell<Option<Playable>>> = Rc::default();
     let (v, p) = (video.downgrade(), playing.clone());
-    dialog.connect_closed(move |_| {
+    viewer::present(window, name, &[&button], &video, move || {
         if let Some(video) = v.upgrade() {
             video.set_media_stream(gtk::MediaStream::NONE);
         }
@@ -65,7 +54,6 @@ pub fn show_video(
             playable.stream.clear();
         }
     });
-    dialog.present(Some(&window.window));
     move |playable| {
         // Not if it was closed meanwhile.
         if video.is_mapped() {
@@ -78,24 +66,16 @@ pub fn show_video(
 /// The same for a file that isn't sent yet.
 pub fn show_file(window: &Rc<Window>, name: &str, path: &std::path::Path) {
     let video = gtk::Video::builder().autoplay(true).vexpand(true).build();
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&video));
-    let dialog = adw::Dialog::builder()
-        .title(name)
-        .content_width(1000)
-        .content_height(800)
-        .child(&view)
-        .css_classes(["viewer"])
-        .build();
     let stream = gtk::MediaFile::for_filename(path);
     video.set_media_stream(Some(&stream));
-    dialog.connect_closed(move |_| {
-        video.set_media_stream(gtk::MediaStream::NONE);
+    let v = video.downgrade();
+    viewer::present(window, name, &[], &video, move || {
+        if let Some(video) = v.upgrade() {
+            video.set_media_stream(gtk::MediaStream::NONE);
+        }
         stream.pause();
         stream.clear();
     });
-    dialog.present(Some(&window.window));
 }
 
 /// How loud a voice message is along the way.

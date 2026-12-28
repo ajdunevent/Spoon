@@ -32,6 +32,7 @@ use gstreamer_video as gst_video;
 use gstreamer_video::prelude::*;
 
 use crate::client::run;
+use crate::codes::Gray;
 use crate::i18n::{fill, gettext};
 use crate::window::Window;
 
@@ -760,8 +761,12 @@ fn start_camera(
             let Some(source) = source.describe((*portal).as_ref()) else {
                 continue;
             };
+            let crop = match mode {
+                Mode::Code => "videocrop name=middle ! ",
+                _ => "",
+            };
             let description = format!(
-                "{source} ! videoconvert ! videoflip name=rotate method=none ! videoconvert ! tee name=t \
+                "{source} ! videoconvert ! videoflip name=rotate method=none ! videoconvert ! {crop}tee name=t \
                  t. ! queue leaky=downstream max-size-buffers=2 ! videoscale ! videoconvert \
                  ! video/x-raw,format=RGBA,width=[1,{PREVIEW_WIDTH}],height=[1,{PREVIEW_WIDTH}],pixel-aspect-ratio=1/1 \
                  ! appsink name=preview max-buffers=1 drop=true sync=false \
@@ -861,6 +866,9 @@ fn try_start(
         .map_err(|e| e.to_string())?
         .downcast::<gst::Pipeline>()
         .map_err(|_| "not a pipeline".to_string())?;
+    if let Some(crop) = pipeline.by_name("middle") {
+        keep_middle(&crop);
+    }
     let started = Arc::new(AtomicBool::new(false));
     if let Some(sink) = pipeline
         .by_name("preview")
@@ -908,6 +916,29 @@ fn try_start(
         }
     }
     Ok(pipeline)
+}
+
+/// Leaves only the middle half of the picture, which then shows at twice the
+/// size: phones' cameras can't focus up close, and a code is large enough this
+/// way from where they can. From Barkeep and Sanctum.
+fn keep_middle(crop: &gst::Element) {
+    let Some(pad) = crop.static_pad("sink") else {
+        return;
+    };
+    let crop = crop.downgrade();
+    // The size is known once the camera says it, and again if it turns.
+    pad.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, info| {
+        if let (Some(crop), Some(gst::EventView::Caps(caps))) =
+            (crop.upgrade(), info.event().map(|e| e.view()))
+            && let Ok(video) = gst_video::VideoInfo::from_caps(caps.caps())
+        {
+            // Even, or the colors would be out of place.
+            let quarter = |side: u32| (side / 4) as i32 & !1;
+            let (x, y) = (quarter(video.width()), quarter(video.height()));
+            crop.set_properties(&[("left", &x), ("right", &x), ("top", &y), ("bottom", &y)]);
+        }
+        gst::PadProbeReturn::Ok
+    });
 }
 
 fn frame_of(sample: &gst::Sample) -> Option<Frame> {
@@ -1588,18 +1619,6 @@ impl Frame {
     }
 }
 
-/// What a QR code in the picture says, if there is one.
-fn read_code(width: u32, height: u32, stride: usize, data: &[u8]) -> Option<Vec<u8>> {
-    // The green of RGBA is as good as its brightness here.
-    let grey = |x: usize, y: usize| data.get(y * stride + x * 4 + 1).copied().unwrap_or(0);
-    let mut picture =
-        rqrr::PreparedImage::prepare_from_greyscale(width as usize, height as usize, grey);
-    picture.detect_grids().iter().find_map(|grid| {
-        let mut said = Vec::new();
-        grid.decode_to(&mut said).ok().map(|_| said)
-    })
-}
-
 fn open_camera(
     window: &Rc<Window>,
     mode: Mode,
@@ -1754,11 +1773,18 @@ fn open_camera(
             }
         });
         glib::spawn_future_local(async move {
+            let mut harder = false;
             while let Ok(f) = frames_rx.recv().await {
                 if mode == Mode::Code && !looking.replace(true) {
                     let (data, codes) = (f.data.clone(), codes_tx.clone());
+                    // For codes too small or too blurred to read otherwise.
+                    harder = !harder;
                     std::thread::spawn(move || {
-                        let code = read_code(f.width, f.height, f.stride, &data);
+                        let mut gray = Gray::from_rgba(f.width, f.height, f.stride, &data);
+                        if harder {
+                            gray = gray.enlarged().sharpened();
+                        }
+                        let code = gray.read();
                         let _ = codes.send_blocking(code);
                     });
                 }
