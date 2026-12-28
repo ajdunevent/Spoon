@@ -1,0 +1,8 @@
+target/
+.flatpak-builder/
+build-dir/
+repo/
+*.flatpak
+dist/
+.flatpak/
+.no-sync

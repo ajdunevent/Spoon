@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/spoon", "crates/spoon-call", "crates/spoon-daemon", "crates/spoon-dbus"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "GPL-3.0-or-later"
+repository = "https://dev.dunevent.net/aj/Spoon"
+authors = ["Spoon Contributors"]
+
+[workspace.dependencies]
+spoon-call = { path = "crates/spoon-call" }
+spoon-dbus = { path = "crates/spoon-dbus" }
+zbus = { version = "5.13.2", default-features = false, features = ["tokio"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Dependencies' debug info takes gigabytes and minutes, and is never looked at.
+[profile.dev.package."*"]
+debug = false
+
+# For build-aux/dev.sh: optimised, but quick to rebuild.
+[profile.release-dev]
+inherits = "release"
+opt-level = 2
+incremental = true
+codegen-units = 256
+lto = false

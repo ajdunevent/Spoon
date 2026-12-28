@@ -1,0 +1,40 @@
+[package]
+name = "spoon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+adw = { version = "0.9", package = "libadwaita", features = ["v1_5", "gtk_v4_10"] }
+anyhow = "1"
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "camera", "location", "screencast"] }
+async-channel = "2"
+emojis = "0.9.1"
+futures-util = "0.3"
+gettext-rs = { version = "0.9", features = ["gettext-system"] }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+# Used through libadwaita, which can't ask for this version itself.
+gtk4 = { version = "0.11", features = ["v4_14"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+libc = "0.2"
+rqrr = { version = "0.11", default-features = false }
+libspelling = "0.5"
+sourceview5 = "0.11"
+spoon-call.workspace = true
+spoon-dbus.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+zbus.workspace = true
+
+[features]
+# Spoon targets the GNOME 51 runtime. Without this feature it needs only
+# libadwaita 1.5 and GTK 4.14, for development on older systems.
+default = ["gnome-51"]
+gnome-51 = ["adw/v1_10", "adw/gtk_v4_24"]
+
+[build-dependencies]
+glib-build-tools = "0.22"

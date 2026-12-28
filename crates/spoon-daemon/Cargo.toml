@@ -1,0 +1,52 @@
+[package]
+name = "spoon-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+futures-util = "0.3"
+getrandom = "0.3"
+gettext-rs = { version = "0.9", features = ["gettext-system"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+imagesize = "0.14"
+# For the days in a conversation, so matrix-sdk-ui can look up a time zone by
+# name; without this it takes UTC when $TZ is set.
+jiff = { version = "1", default-features = false, features = ["tzdb-zoneinfo"] }
+linkify = "0.10"
+matrix-sdk = { version = "0.21", default-features = false, features = [
+    "automatic-room-key-forwarding",
+    "e2e-encryption",
+    "experimental-send-custom-to-device",
+    "markdown",
+    "qrcode",
+    "rustls-aws-lc-rs",
+    "sqlite",
+    "sso-login",
+] }
+matrix-sdk-base = { version = "0.21", default-features = false, features = ["e2e-encryption"] }
+matrix-sdk-ui = { version = "0.21", default-features = false }
+mime = "0.3"
+mime_guess = "2"
+oo7 = { version = "0.7", default-features = false, features = ["native_crypto", "tokio"] }
+ruma = { version = "0.18", features = ["html-matrix"] }
+rustix = { version = "1", features = ["fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+spoon-dbus.workspace = true
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+zbus.workspace = true
+
+[dev-dependencies]
+rqrr = { version = "0.11", default-features = false }
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "net", "process"] }

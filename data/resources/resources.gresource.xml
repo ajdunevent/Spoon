@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Compiled into the window by crates/spoon/build.rs. libadwaita loads
+     style.css and the icons from the application's base path itself. -->
+<gresources>
+  <gresource prefix="/net/dunevent/Spoon">
+    <file>style.css</file>
+    <file>icons/scalable/actions/send-arrow-symbolic.svg</file>
+    <file>icons/scalable/actions/chain-link-symbolic.svg</file>
+    <file>icons/scalable/actions/chat-new-symbolic.svg</file>
+    <file>icons/scalable/actions/floppy-symbolic.svg</file>
+    <file>icons/scalable/actions/mention-symbolic.svg</file>
+    <file>icons/scalable/actions/person-i-symbolic.svg</file>
+    <file>icons/scalable/actions/poll-end-symbolic.svg</file>
+    <file>icons/scalable/actions/unpin-symbolic.svg</file>
+    <file>icons/scalable/status/padlock-closed-symbolic.svg</file>
+    <file>icons/scalable/status/padlock-exclamation-symbolic.svg</file>
+    <file>icons/scalable/status/device-verified-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-leaf-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-briefcase-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-people-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-globe-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-heart-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-coffee-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-cat-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-dog-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-gamepad-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-music-note-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-open-book-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-car-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-building-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-graduation-cap-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-mountain-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-paintbrush-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-photo-camera-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-laptop-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-wrench-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-bicycle-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-football-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-puzzle-piece-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-fish-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-cake-symbolic.svg</file>
+    <file>icons/scalable/emblems/account-airplane-symbolic.svg</file>
+  </gresource>
+</gresources>

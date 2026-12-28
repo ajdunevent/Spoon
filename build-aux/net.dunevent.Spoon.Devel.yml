@@ -1,0 +1,77 @@
+# Development build of Spoon for the GNOME 51 runtime.
+#
+# Cargo downloads crates during the build (--share=network), which is fine for
+# development builds.
+#
+#   flatpak-builder --user --install --force-clean build-dir build-aux/net.dunevent.Spoon.Devel.yml
+#   flatpak run net.dunevent.Spoon
+id: net.dunevent.Spoon
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: spoon
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Playing and recording sound. The camera comes through its portal.
+  - --socket=pulseaudio
+  # Phones: ringing through Quiet and Silent for chosen conversations.
+  - --talk-name=org.sigxcpu.Feedback
+  # Keeping the camera's picture upright as the phone turns.
+  - --system-talk-name=net.hadess.SensorProxy
+  # Syncing afresh after waking from suspend.
+  - --system-talk-name=org.freedesktop.login1
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/spoon/cargo
+modules:
+  # Spellchecking in the message box. GtkSourceView and Enchant come with the
+  # runtime; libspelling doesn't.
+  - name: libspelling
+    buildsystem: meson
+    config-opts:
+      - -Ddocs=false
+      - -Dintrospection=disabled
+      - -Dvapi=false
+      - -Dsysprof=false
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+    sources:
+      - type: git
+        url: https://gitlab.gnome.org/GNOME/libspelling.git
+        tag: 0.4.11
+        commit: 9e5d5ce2d3519551ac8a5430332e823e71bbc4ce
+  - name: spoon
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked --workspace
+      - install -Dm755 target/release/spoon -t /app/bin
+      - install -Dm755 target/release/spoon-daemon -t /app/bin
+      - build-aux/install-translations.sh /app
+      - install -Dm644 data/net.dunevent.Spoon.desktop -t /app/share/applications
+      - install -Dm644 data/net.dunevent.Spoon.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 data/net.dunevent.Spoon.Daemon.service -t /app/share/dbus-1/services
+      - install -Dm644 data/net.dunevent.Spoon.service -t /app/share/dbus-1/services
+      - install -Dm644 data/icons/hicolor/scalable/apps/net.dunevent.Spoon.svg -t /app/share/icons/hicolor/scalable/apps
+      - install -Dm644 data/icons/hicolor/symbolic/apps/net.dunevent.Spoon-symbolic.svg -t /app/share/icons/hicolor/symbolic/apps
+      # Release builds leave gigabytes of intermediate files behind.
+      - rm -rf target cargo
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - build-dir
+          - .flatpak-builder
+          - .flatpak
+          - dist

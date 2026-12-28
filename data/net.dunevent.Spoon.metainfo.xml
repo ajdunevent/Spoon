@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.dunevent.Spoon</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Spoon</name>
+  <summary>Chat over Matrix</summary>
+  <developer id="net.dunevent">
+    <name>Spoon Contributors</name>
+  </developer>
+  <description>
+    <p>
+      Spoon is a Matrix client for GNOME, with end-to-end encryption, that fits
+      phones as well as desktops.
+    </p>
+    <p>
+      A small background service does all the network work, so messages and
+      notifications keep arriving with no window open.
+    </p>
+  </description>
+  <launchable type="desktop-id">net.dunevent.Spoon.desktop</launchable>
+  <url type="homepage">https://dev.dunevent.net/aj/Spoon</url>
+  <url type="bugtracker">https://dev.dunevent.net/aj/Spoon/issues</url>
+  <url type="vcs-browser">https://dev.dunevent.net/aj/Spoon</url>
+  <url type="donation">https://dunevent.net/donate</url>
+  <update_contact>aj@dunevent.net</update_contact>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-info">mild</content_attribute>
+  </content_rating>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Your chats beside a room on the desktop</caption>
+      <image>https://dev.dunevent.net/aj/Spoon/raw/branch/main/data/screenshots/desktop.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Your chats on a phone</caption>
+      <image>https://dev.dunevent.net/aj/Spoon/raw/branch/main/data/screenshots/chats.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A room on a phone</caption>
+      <image>https://dev.dunevent.net/aj/Spoon/raw/branch/main/data/screenshots/conversation.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A group call on a phone</caption>
+      <image>https://dev.dunevent.net/aj/Spoon/raw/branch/main/data/screenshots/call.png</image>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-27">
+      <description>
+        <p>The first release of Spoon, a chat app for Matrix that keeps working with no window open. Calls are still early: please report what doesn’t work.</p>
+        <ul>
+          <li>Chats, rooms, files, and calls encrypted end to end, with people and devices verified by scanning a code or comparing emoji</li>
+          <li>Replies, edits, reactions, threads, polls, mentions, pinned messages, and shared locations</li>
+          <li>Pictures, videos, and files, several at once if you like, plus photos, videos, and voice messages recorded in the app</li>
+          <li>Your own emoji and stickers, and those of your rooms</li>
+          <li>Voice and video calls, one to one or with a whole room, with screen sharing, together with people on Element</li>
+          <li>Rooms and spaces: find them, make them, and look after them</li>
+          <li>Several accounts at once, each with its own color or badge</li>
+          <li>A small background service that keeps messages and notifications arriving with the window closed, and can start at login</li>
+          <li>One notification per conversation, cleared as you read on your other devices</li>
+          <li>Made for phones as much as desktops, down to 360 pixels wide</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,253 @@
+/* Spoon's styles, after Piopio's. Named colors (@accent_bg_color and so on) keep this
+   working on the older libadwaita used for development builds. */
+
+/* The conversation list, after Dino's. */
+.conversation-list > row { padding: 0; }
+.conversation-row { padding: 8px 6px; }
+.conversation-row .name { font-weight: 600; }
+.conversation-row .time { font-size: smaller; }
+.conversation-row .preview { opacity: 0.7; }
+.unread .conversation-row .name,
+.unread .conversation-row .time { font-weight: 800; }
+.unread .conversation-row .preview { opacity: 1; }
+.conversation-row .typing, .chat-title .typing { color: @accent_color; }
+.conversation-row .typing-dot { min-width: 6px; min-height: 6px; }
+.conversation-row .flag { opacity: 0.55; }
+.unread-badge {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+  border-radius: 999px; padding: 0 7px; min-width: 10px;
+  font-size: smaller; font-weight: bold;
+}
+/* Tiny text: an empty line would make it tall. */
+.unread-badge.dot { padding: 0; min-width: 10px; min-height: 10px; font-size: 1px; }
+
+/* The chat. */
+.chat-history { background: none; padding: 6px 12px; }
+.chat-history > .message-row { padding-bottom: 1px; }
+.message-sender { font-weight: bold; font-size: smaller; margin: 0 8px 1px 8px; }
+/* The header bar gives a title and subtitle this room; the dots line up. */
+.chat-title .title, .chat-title .subtitle, .chat-title .typing { padding: 0 12px; }
+.chat-title .title { font-weight: bold; }
+.chat-title .subtitle { font-size: smaller; opacity: 0.55; }
+.bubble { border-radius: 14px; padding: 6px 10px; margin: 0 2px; }
+.bubble.incoming { background-color: alpha(currentColor, 0.08); border-bottom-left-radius: 3px; }
+/* Ours: a tint of the accent colour with ordinary text, so marks on
+   them read whatever the accent is. */
+.bubble.outgoing {
+  border-bottom-right-radius: 3px;
+  background-color: alpha(@accent_bg_color, 0.22);
+}
+.message.incoming { margin-right: 40px; }
+.message.outgoing { margin-left: 40px; }
+.bubble.pending { opacity: 0.55; }
+button.message-menu { opacity: 0.45; min-width: 24px; min-height: 24px; padding: 0; }
+button.message-menu:hover { opacity: 1; }
+.message-unencrypted { color: @error_color; }
+.undecryptable { font-style: italic; opacity: 0.7; }
+.bubble .quote {
+  border-left: 3px solid alpha(currentColor, 0.5);
+  padding-left: 6px; margin-bottom: 2px; opacity: 0.85;
+}
+/* Nested quotes: a bar each, faded and shrunk only once. */
+.bubble .quote .quote { opacity: 1; font-size: inherit; margin-bottom: 0; }
+button.reply-badge { min-height: 18px; min-width: 0; padding: 0 7px; margin: 0 2px; }
+.reactions { margin: 0 6px; }
+button.reaction { padding: 0 8px; min-height: 24px; border-radius: 999px; font-size: smaller; }
+.attachment-picture { border-radius: 8px; }
+.attachment { min-width: 200px; }
+
+/* Under the history, looking like a raised bottom bar (it isn't one:
+   bars move the window when dragged). */
+.composer-bar {
+  background-color: @headerbar_bg_color;
+  box-shadow: 0 -1px @headerbar_shade_color;
+}
+/* The box to write in: one rounded box holding Add, the text, the lock and
+   a round Send. */
+.composer {
+  background-color: alpha(currentColor, 0.06);
+  border-radius: 22px;
+  padding: 4px;
+}
+.composer-box textview, .composer-box textview > text { background: none; }
+.composer-button, .composer button.send { min-width: 36px; min-height: 36px; padding: 0; }
+/* The lock: quiet when encrypted. Unencrypted, its "!" takes the theme's warning color. */
+.composer .encryption.on { color: alpha(currentColor, 0.45); }
+
+/* What can be done with a message: an icon each, and a word under it. */
+.message-actions button { min-width: 52px; min-height: 44px; padding: 4px 2px; }
+.message-actions label { font-size: 11px; font-weight: normal; }
+
+/* The peer is typing: three dots bouncing in turn. */
+.typing-bubble { padding: 12px 14px; margin-top: 2px; }
+.typing-dot {
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 999px;
+  background-color: currentColor;
+  opacity: 0.35;
+  animation: typing-bounce 1.2s ease-in-out infinite;
+}
+.typing-dot.second { animation-delay: 0.15s; }
+.typing-dot.third { animation-delay: 0.3s; }
+@keyframes typing-bounce {
+  0% { opacity: 0.35; transform: translateY(0); }
+  30% { opacity: 0.9; transform: translateY(-3px); }
+  60% { opacity: 0.35; transform: translateY(0); }
+  100% { opacity: 0.35; transform: translateY(0); }
+}
+
+/* A few emoji on their own, shown large. */
+.bubble .emoji-only { font-size: 250%; }
+/* A message naming us. */
+.bubble.mention.incoming { box-shadow: inset 3px 0 @accent_color; }
+
+/* Someone joined, a new day, and the line above what's unread. */
+.event { font-size: smaller; opacity: 0.6; padding: 4px 24px; }
+.day { font-size: smaller; font-weight: bold; opacity: 0.6; padding: 12px 0 6px 0; }
+.new-line { color: @accent_color; font-size: smaller; font-weight: bold; padding: 6px 0; }
+.new-line separator { background-color: @accent_color; opacity: 0.5; }
+.message-failed { color: @error_color; }
+.reply-bar { padding: 6px 12px; }
+.verify-emoji { font-size: 200%; }
+.recovery-key { font-family: monospace; font-size: larger; }
+button.picture { padding: 0; border-radius: 8px; background: none; }
+button.sender-picture { padding: 0; min-width: 32px; min-height: 32px; }
+button.readers { padding: 0; min-width: 0; min-height: 0; border-radius: 9px; }
+button.readers avatar { outline: 1px solid @view_bg_color; outline-offset: 0; border-radius: 9999px; }
+button.readers .readers-more {
+  background-color: mix(@view_bg_color, @view_fg_color, 0.2);
+  border-radius: 9999px; outline: 1px solid @view_bg_color;
+}
+/* Only their edge shows: just the color, for those without a picture. (A picture
+   is an image in there too.) */
+button.readers .under avatar:not(.image) image { opacity: 0; }
+.chat-history > .message-row { transition: background-color 600ms ease-out; border-radius: 12px; }
+.chat-history > .message-row.found { background-color: alpha(@accent_bg_color, 0.18); }
+.to-newest { margin: 12px; }
+.to-newest-count {
+  background-color: @accent_bg_color; color: @accent_fg_color;
+  border-radius: 999px; padding: 1px 6px; font-size: smaller; font-weight: bold;
+}
+
+/* Several things that happened, shown as one line. */
+button.event.fold { padding: 2px 8px; min-height: 0; font-weight: normal; }
+.chat-history > .message-row.folded { padding: 0; }
+.completer > contents { padding: 4px; }
+.completions { background: none; }
+.completions row { min-height: 32px; padding: 0 8px; }
+.play {
+  background-color: alpha(black, 0.6); color: white;
+  border-radius: 999px; padding: 12px;
+}
+.length {
+  background-color: alpha(black, 0.6); color: white;
+  border-radius: 6px; padding: 2px 6px; margin: 6px;
+}
+.attachment-picture.video { background-color: #222; }
+
+/* The camera's shutter: large and round, red for recording. */
+.shutter { min-width: 64px; min-height: 64px; -gtk-icon-size: 28px; background-color: rgba(255, 255, 255, 0.92); color: #242424; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.shutter.recording { color: #e01b24; }
+.capture-clock { padding: 4px 12px; border-radius: 999px; font-weight: bold; }
+.camera-view { background-color: black; }
+/* Beside the shutter, its middle level with the shutter's. */
+.camera-switch { min-width: 48px; min-height: 48px; }
+
+/* Polls */
+.poll { min-width: 200px; }
+.poll-answer { padding: 8px 10px; font-weight: normal; }
+.poll-answer.chosen { box-shadow: inset 0 0 0 2px @accent_bg_color; }
+
+/* What links lead to */
+.link-preview { padding: 8px; font-weight: normal; }
+.link-picture { border-radius: 6px; }
+
+/* The way into a thread, in a message's last line */
+button.thread {
+  color: @accent_color; font-size: smaller;
+  padding: 0 6px; margin: -4px 0; min-height: 24px;
+}
+
+/* Calls: dark, whatever the rest is, so that faces stand out */
+.call-view, .call-view headerbar, .call-view toolbarview { background-color: #1d1d20; color: white; }
+.call-tile { background-color: #36363a; border-radius: 12px; }
+.call-tile.speaking { outline: 3px solid #33d17a; outline-offset: 0; }
+.call-name {
+  background-color: alpha(black, 0.6); color: white;
+  border-radius: 6px; padding: 2px 8px; margin: 8px; font-size: smaller;
+}
+.call-own { border-radius: 10px; margin: 10px; box-shadow: 0 1px 6px alpha(black, 0.6); }
+.call-own.in-strip { margin: 0; border-radius: 12px; box-shadow: none; }
+.call-button, .call-both { min-width: 60px; min-height: 56px; border-radius: 14px; }
+.call-button { padding: 0; -gtk-icon-size: 24px; }
+.call-view button.call-button, .call-view button.call-button.toggle { background-color: #3f3f42; color: white; }
+.call-view .call-both button { border-radius: 0; }
+.call-view menubutton.call-arrow > button {
+  background-color: #4a4a4e; color: white; min-width: 35px; min-height: 56px; padding: 0;
+  border-left: 1px solid #1d1d20;
+}
+.call-view menubutton.call-arrow > button:checked { background-color: #66666b; }
+/* The newer look of these is too faint on something dark, or green. */
+.call-view button.destructive-action, .call-bar button.destructive-action {
+  background-color: #e01b24; color: white;
+}
+.call-view button.call-button.lit { background-color: white; color: #1d1d20; }
+.call-view popover > contents, .call-view popover > arrow { background-color: #36363a; color: white; }
+.call-view popover modelbutton { min-height: 40px; padding-right: 12px; }
+.call-sharing {
+  background-color: #26a269; color: white; border-radius: 10px;
+  margin: 0 6px 6px 6px; padding: 5px 6px 5px 14px;
+}
+.call-sharing button { background-color: alpha(white, 0.2); color: white; }
+.call-bar { background-color: #26a269; color: white; padding: 4px 6px; }
+.call-bar.ringing { background-color: @headerbar_bg_color; color: @headerbar_fg_color; padding: 8px 12px; }
+button.call-choice { min-width: 44px; min-height: 44px; }
+button.call-answer, menubutton.call-answer > button { background-color: #26a269; color: white; }
+menubutton.call-choice > button { min-width: 44px; min-height: 44px; padding: 0; border-radius: 9999px; }
+.call-how > contents { padding: 8px; }
+
+/* All emoji and stickers, above the message box. */
+.emoji-panel {
+  background-color: @headerbar_bg_color;
+  box-shadow: 0 0 0 1px @headerbar_shade_color;
+  border-radius: 16px 16px 0 0;
+  padding: 4px 12px 0 12px; margin-top: 2px;
+}
+.panel-list { background: none; }
+.panel-list > row { padding: 0; background: none; }
+.panel-title { font-weight: bold; font-size: smaller; opacity: 0.8; padding: 10px 4px 2px 4px; }
+button.panel-cell { padding: 2px; min-width: 44px; min-height: 44px; font-size: 24px; font-weight: normal; }
+
+/* Which account a chat is from: a ring, or a badge. */
+.marked.ring { border-radius: 9999px; outline: 2px solid transparent; outline-offset: 2px; }
+.mark-badge {
+  border-radius: 9999px; padding: 4px; -gtk-icon-size: 14px;
+  box-shadow: 0 0 0 2px @window_bg_color;
+  transform: translate(6px, 4px);
+}
+.mark-badge.small { padding: 3px; -gtk-icon-size: 11px; }
+button.swatch { min-width: 34px; min-height: 34px; padding: 0; border-radius: 9999px; }
+button.swatch.taken, button.account-icon.taken { opacity: 0.25; }
+button.account-icon { min-width: 40px; min-height: 40px; padding: 0; -gtk-icon-size: 20px; }
+button.account-icon.chosen { background-color: alpha(@accent_bg_color, 0.25); }
+
+/* Check boxes in a menu, in line with its own. */
+.menu-checks > checkbutton { min-height: 32px; padding: 0 12px 0 6px; border-radius: 6px; }
+.menu-checks > checkbutton:hover { background-color: alpha(currentColor, 0.07); }
+
+/* Pictures and videos to look at are on dark, whatever the rest is on. */
+dialog.viewer toolbarview, dialog.viewer toolbarview headerbar { background-color: #1d1d20; color: white; }
+
+/* Files that go with the next message. */
+.attached-picture { border-radius: 14px; }
+button.attached-remove { min-width: 26px; min-height: 26px; padding: 0; margin: 5px; }
+.attached-file { background-color: alpha(currentColor, 0.07); border-radius: 14px; padding: 8px 10px; }
+button.reader { padding: 4px 8px; font-weight: normal; }
+
+/* What's new: larger than a header button, lifted off the list by a shadow.
+   Room under the last chat, so that it never covers one. From Barkeep. */
+menubutton.add-float > button { min-width: 56px; min-height: 56px; box-shadow: 0 1px 3px alpha(black, 0.3), 0 4px 14px alpha(black, 0.25); }
+menubutton.add-float image { -gtk-icon-size: 22px; }
+.with-float .conversation-list { padding-bottom: 88px; }

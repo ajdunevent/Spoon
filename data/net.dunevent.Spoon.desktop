@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Spoon
+Comment=Chat over Matrix
+Exec=spoon %u
+Icon=net.dunevent.Spoon
+Terminal=false
+Categories=Network;InstantMessaging;Chat;GTK;
+Keywords=matrix;element;chat;messaging;
+MimeType=x-scheme-handler/matrix;
+StartupNotify=true
+DBusActivatable=true
+X-Purism-FormFactor=Workstation;Mobile;

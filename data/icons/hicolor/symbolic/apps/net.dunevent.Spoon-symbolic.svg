@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- A message with a spoon cut out of it: a straight one, as the bent
+       one would look like a telephone this small. -->
+  <path fill="#2e3436" fill-rule="evenodd" d="M4 1H12C14.5 1 15 1.5 15 4V10C15 12.5 14.5 13 12 13H3L1 14.5V4C1 1.5 1.5 1 4 1ZM12.53 2.47C13.52 3.46 13.09 4.88 12.17 5.80C10.97 7.00 9.68 6.28 8.62 7.34C7.21 8.75 6.30 10.11 4.96 11.45C4.50 11.91 3.93 11.84 3.55 11.45C3.16 11.07 3.09 10.50 3.55 10.04C4.89 8.70 6.25 7.79 7.66 6.38C8.72 5.32 8.00 4.03 9.20 2.83C10.12 1.91 11.54 1.48 12.53 2.47Z"/>
+</svg>
