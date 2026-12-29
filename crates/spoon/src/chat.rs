@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use adw::{gdk, gio, glib, gtk};
 use futures_util::StreamExt;
-use spoon_dbus::{DaemonProxy, Dict, Pack, RoomProxy, Splice};
+use spoon_dbus::{DaemonProxy, Dict, Pack, Part, RoomProxy, Splice};
 
 use crate::attach::{self, Files, Strip};
 use crate::beside::beside;
@@ -24,9 +24,10 @@ use crate::format;
 use crate::history::{History, content_width};
 use crate::i18n::{fill, gettext, ngettext};
 use crate::panel::{Panel, Pick};
+use crate::parts;
 use crate::people::{self, Person};
 use crate::player::Playable;
-use crate::rich::Rich;
+use crate::rich::{Rich, no_hyphens};
 use crate::typing::{Later, Typers, TypingRow};
 use crate::util::{flag, load_avatar, load_picture, number, size, spinner, text, texture};
 use crate::viewer::{self, Viewer};
@@ -865,6 +866,22 @@ impl Chat {
                 this.scrolled();
             }
         });
+        // The button goes by where it is, however it came there.
+        if let Some(adj) = self.history.vadjustment() {
+            let weak = Rc::downgrade(self);
+            let moved = move || {
+                let weak = weak.clone();
+                // Not in the middle of laying out.
+                glib::idle_add_local_once(move || {
+                    if let Some(this) = weak.upgrade() {
+                        this.update_to_newest();
+                    }
+                });
+            };
+            let changed = moved.clone();
+            adj.connect_changed(move |_| changed());
+            adj.connect_value_changed(move |_| moved());
+        }
         let f = on!(|this| this.go_to_newest());
         self.to_newest.connect_clicked(move |_| f());
         // While what's below moves, GTK sends the button motion of the mouse,
@@ -1159,9 +1176,13 @@ impl Chat {
         self.redraw(|m| m.contains_key("filename"));
     }
 
-    /// After changing between light and dark, which code is colored for.
+    /// After changing between light and dark, which some of the text is colored for.
     pub fn redraw_code(self: &Rc<Self>) {
-        self.redraw(|m| text(m, "markup").contains(spoon_dbus::CODE_START));
+        self.redraw(|m| {
+            let markup = text(m, "markup");
+            // And people, who are in the color of the text.
+            markup.contains(spoon_dbus::CODE_START) || markup.contains("<a href=")
+        });
     }
 
     fn redraw(self: &Rc<Self>, which: impl Fn(&Dict) -> bool) {
@@ -2428,6 +2449,79 @@ impl Chat {
         row.upcast()
     }
 
+    /// Some or all of what a message says. `covers`: how many covers there
+    /// were before.
+    fn words(
+        self: &Rc<Self>,
+        m: &Dict,
+        markup: &str,
+        covers: &mut usize,
+        code: bool,
+    ) -> gtk::Widget {
+        let kind = text(m, "type");
+        let id = text(m, "id");
+        let dark = adw::StyleManager::default().is_dark();
+        let colored = markup_text::color(markup, dark);
+        let markup = markup_text::cover(&colored, covers, |n| {
+            self.revealed.borrow().contains(&format!("{id}#{n}"))
+        });
+        let (markup, emoji) = markup_text::emoji(&markup);
+        // As the message's other text, or it would be hard to read there.
+        let color = match dark {
+            true => "foreground=\"#ffffff\"",
+            false => "foreground=\"#000006\" fgalpha=\"80%\"",
+        };
+        let (markup, mut mentions) = markup_text::people(&markup, color);
+        let label = gtk::Label::builder()
+            .wrap(!code)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .selectable(true)
+            .xalign(0.0)
+            .build();
+        let as_is = gtk::pango::AttrList::new();
+        as_is.insert(no_hyphens());
+        label.set_attributes(Some(&as_is));
+        // Only what parses: anything else is shown as it was written.
+        if gtk::pango::parse_markup(&without_links(&markup), '\0').is_ok() {
+            label.set_markup(&markup);
+        } else {
+            label.set_label(&text(m, "body"));
+            mentions.clear();
+        }
+        if flag(m, "everyone") {
+            mentions.extend(markup_text::everyone(&label.text()));
+        }
+        // They can be mixed with those in fonts.
+        let alone = markup_text::PLACE.to_string();
+        let few = !m.contains_key("parts") && few_emoji(&label.text().replace(&alone, "🙂"));
+        match kind.as_str() {
+            "deleted" | "undecryptable" => {
+                label.add_css_class("undecryptable");
+                label.set_selectable(false);
+            }
+            "notice" | "other" => label.add_css_class("dim-label"),
+            "text" if few => label.add_css_class("emoji-only"),
+            _ => {}
+        }
+        let (weak, shown) = (Rc::downgrade(self), markup.clone());
+        label.connect_activate_link(move |_, uri| {
+            let taken = weak.upgrade().is_some_and(|this| {
+                this.uncover(&id, uri) || this.follow_link(uri) || this.doubt_link(&shown, uri)
+            });
+            match taken {
+                true => glib::Propagation::Stop,
+                false => glib::Propagation::Proceed,
+            }
+        });
+        if emoji.is_empty() && mentions.is_empty() {
+            return label.upcast();
+        }
+        let size = if few { 48 } else { 22 };
+        let rich = Rich::new(&label, &emoji, size, &self.account.proxy);
+        rich.highlight(mentions, flag(m, "own"));
+        rich.upcast()
+    }
+
     fn bubble(self: &Rc<Self>, m: &Dict) -> gtk::Box {
         let own = flag(m, "own");
         let kind = text(m, "type");
@@ -2454,11 +2548,7 @@ impl Chat {
             bubble.append(&location::card(place, &text(m, "geo")));
         }
         let id = text(m, "id");
-        let dark = adw::StyleManager::default().is_dark();
-        let colored = markup_text::color(&text(m, "markup"), dark);
-        let mut markup = markup_text::cover(&colored, |n| {
-            self.revealed.borrow().contains(&format!("{id}#{n}"))
-        });
+        let markup = text(m, "markup");
         let poll = kind == "poll";
         if poll {
             let (weak, id) = (Rc::downgrade(self), id.clone());
@@ -2473,69 +2563,28 @@ impl Chat {
         }
         // What a place or a poll says is for apps that can't show one.
         if !markup.is_empty() && place.is_none() && !poll {
-            if kind == "emote" {
-                let name = glib::markup_escape_text(&text(m, "sender-name"));
-                markup = format!("<i><b>{name}</b> {markup}</i>");
-            }
-            let (markup, emoji) = markup_text::emoji(&markup);
-            // As the message's other text, or it would be hard to read there.
-            let color = match dark {
-                true => "foreground=\"#ffffff\"",
-                false => "foreground=\"#000006\" fgalpha=\"80%\"",
+            let parts: Vec<Part> = m
+                .get("parts")
+                .and_then(|v| v.try_clone().ok()?.try_into().ok())
+                .unwrap_or_default();
+            let covers = &mut 0;
+            let said: gtk::Widget = if parts.is_empty() || kind == "emote" {
+                let mut said = markup.clone();
+                if kind == "emote" {
+                    let name = glib::markup_escape_text(&text(m, "sender-name"));
+                    said = format!("<i><b>{name}</b> {said}</i>");
+                }
+                self.words(m, &said, covers, false)
+            } else {
+                parts::show(&parts, |markup, code| self.words(m, markup, covers, code))
             };
-            let (markup, mut mentions) = markup_text::people(&markup, color);
-            let label = gtk::Label::builder()
-                .wrap(true)
-                .wrap_mode(gtk::pango::WrapMode::WordChar)
-                .selectable(true)
-                .xalign(0.0)
-                .build();
-            // Only what parses: anything else is shown as it was written.
-            if gtk::pango::parse_markup(&without_links(&markup), '\0').is_ok() {
-                label.set_markup(&markup);
-            } else {
-                label.set_label(&text(m, "body"));
-                mentions.clear();
-            }
-            if flag(m, "everyone") {
-                mentions.extend(markup_text::everyone(&label.text()));
-            }
-            // They can be mixed with those in fonts.
-            let alone = markup_text::PLACE.to_string();
-            let few = few_emoji(&label.text().replace(&alone, "🙂"));
-            match kind.as_str() {
-                "deleted" | "undecryptable" => {
-                    label.add_css_class("undecryptable");
-                    label.set_selectable(false);
-                }
-                "notice" | "other" => label.add_css_class("dim-label"),
-                "text" if few => label.add_css_class("emoji-only"),
-                _ => {}
-            }
-            let (weak, shown) = (Rc::downgrade(self), markup.clone());
-            label.connect_activate_link(move |_, uri| {
-                let taken = weak.upgrade().is_some_and(|this| {
-                    this.uncover(&id, uri) || this.follow_link(uri) || this.doubt_link(&shown, uri)
-                });
-                match taken {
-                    true => glib::Propagation::Stop,
-                    false => glib::Propagation::Proceed,
-                }
-            });
-            if emoji.is_empty() && mentions.is_empty() {
-                bubble.append(&label);
-            } else {
-                let size = if few { 48 } else { 22 };
-                let rich = Rich::new(&label, &emoji, size, &self.account.proxy);
-                rich.highlight(mentions, own);
-                bubble.append(&rich);
-            }
+            bubble.append(&said);
             if self.previews_links()
                 && !matches!(kind.as_str(), "deleted" | "undecryptable")
                 && let Some(uri) = link::first(&markup)
             {
                 let weak = Rc::downgrade(self);
-                link::preview(&label, &self.account.proxy, uri, move |uri| {
+                link::preview(&said, &self.account.proxy, uri, move |uri| {
                     let window = weak.upgrade().and_then(|this| this.window());
                     gtk::UriLauncher::new(uri).launch(
                         window.as_ref().map(|w| &w.window),
@@ -4734,12 +4783,13 @@ impl Chat {
     }
 
     /// Scrolls to a message that's here, and lights it up for a moment.
-    fn show_message(&self, id: &str) {
+    fn show_message(self: &Rc<Self>, id: &str) {
         let items = self.items.borrow();
         let Some(row) = position(&items, id).map(|i| items[i].row.clone()) else {
             return;
         };
         self.history.scroll_to(&row);
+        self.scrolled_soon();
         row.add_css_class("found");
         glib::timeout_add_local_once(Duration::from_millis(1500), move || {
             row.remove_css_class("found");

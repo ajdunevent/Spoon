@@ -29,7 +29,7 @@ pub fn first(markup: &str) -> Option<String> {
 
 /// Puts what it leads to after the text once that's known. `open`: when it's clicked.
 pub fn preview(
-    text: &gtk::Label,
+    text: &gtk::Widget,
     account: &AccountProxy<'static>,
     uri: String,
     open: impl Fn(&str) + 'static,
@@ -57,7 +57,7 @@ fn clone(dict: &Dict) -> Dict {
 }
 
 fn fill(
-    after: &gtk::Label,
+    after: &gtk::Widget,
     account: &AccountProxy<'static>,
     found: &Dict,
     uri: String,

@@ -65,6 +65,11 @@ pub const CODE_END: char = '\u{F0003}';
 pub const EMOJI_START: char = '\u{F0004}';
 pub const EMOJI_END: char = '\u{F0005}';
 
+/// A part of a message, in its `parts`: what it is (`text`, `code` or `line`),
+/// how many lists it's in, how many quotes, the bullet or number it begins
+/// with, and its markup.
+pub type Part = (String, u32, u32, String, String);
+
 /// The version of Spoon that the caller is.
 pub fn version() -> String {
     std::env::var("SPOON_TEST_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned())
@@ -609,6 +614,7 @@ pub trait Rooms {
 /// | --- | --- | --- |
 /// | `type` | s | `text`, `emote`, `notice`, `image`, `video`, `audio`, `file`, `sticker`, `poll`, `other`, `deleted` or `undecryptable` |
 /// | `markup` | s | Pango markup of the text or caption, with [`COVER_START`] and [`COVER_END`] around spoilers, [`CODE_START`] and [`CODE_END`] around code, and [`EMOJI_START`] and [`EMOJI_END`] around emoji that are pictures |
+/// | `parts` | a(suuss) | The same in parts, each a [`Part`], if it has any that go below each other |
 /// | `geo` | s | where a `location` is, as a `geo:` link |
 /// | `voice` | b | For `audio`: someone speaking, rather than a file |
 /// | `waveform` | ad | For `audio`: how loud it is along the way, 0 to 1 |

@@ -142,6 +142,11 @@ impl Accounts {
 
     /// Signs out and deletes everything kept locally.
     async fn forget(&self, client: Client, id: &str) {
+        // Right after signing in, encryption is still being set up. A server
+        // that gets keys during the sign-out may list the device again.
+        let encryption = client.encryption();
+        let set_up = encryption.wait_for_e2ee_initialization_tasks();
+        let _ = tokio::time::timeout(Duration::from_secs(5), set_up).await;
         match tokio::time::timeout(Duration::from_secs(15), client.logout()).await {
             Ok(Ok(())) => {}
             // Offline, say. The local data goes all the same, as asked.

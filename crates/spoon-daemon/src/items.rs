@@ -166,6 +166,23 @@ pub fn file(content: &TimelineItemContent) -> Option<File> {
     Some(file)
 }
 
+/// What a text or a caption is made of, if that's more than one part.
+fn parts(content: &TimelineItemContent) -> Vec<spoon_dbus::Part> {
+    let formatted = content.as_message().and_then(|m| match m.msgtype() {
+        MessageType::Text(m) => m.formatted.as_ref(),
+        MessageType::Notice(m) => m.formatted.as_ref(),
+        MessageType::Image(m) => m.formatted_caption(),
+        MessageType::Video(m) => m.formatted_caption(),
+        MessageType::Audio(m) => m.formatted_caption(),
+        MessageType::File(m) => m.formatted_caption(),
+        _ => None,
+    });
+    match formatted {
+        Some(f) if f.format == MessageFormat::Html => markup::parts(&f.body),
+        _ => Vec::new(),
+    }
+}
+
 /// What a message is, its plain text and its markup.
 fn text(content: &TimelineItemContent) -> Option<(&'static str, String, String)> {
     let plain = |kind, body: String| {
@@ -497,6 +514,10 @@ pub fn to_dict(item: &TimelineItem, me: &UserId) -> Dict {
     put(&mut dict, "type", kind);
     put(&mut dict, "body", body);
     put(&mut dict, "markup", markup);
+    let parts = parts(content);
+    if !parts.is_empty() {
+        put(&mut dict, "parts", parts);
+    }
     let (state, error) = match event.send_state() {
         None | Some(EventSendState::Sent { .. }) => ("sent", String::new()),
         Some(EventSendState::NotSentYet { progress }) => {

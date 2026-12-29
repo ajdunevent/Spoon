@@ -214,6 +214,21 @@ impl Composer {
                 }
             });
         };
+        // A line more, and the text view scrolls to the cursor before there's
+        // room for it, and stays like that: too high, with a gap below. While
+        // all of it fits there's nothing to scroll.
+        let weak = composer.scroller.downgrade();
+        composer
+            .scroller
+            .vadjustment()
+            .connect_value_changed(move |place| {
+                let fits = weak
+                    .upgrade()
+                    .is_some_and(|s| s.vscrollbar_policy() == gtk::PolicyType::External);
+                if fits && place.value() != 0.0 {
+                    place.set_value(0.0);
+                }
+            });
         // Once it shows, too, with a width to break lines at: a long draft put
         // back before then gets its scrollbar. From Piopio.
         let shown = fit_soon.clone();
@@ -364,8 +379,17 @@ fn fit(view: &gtk::TextView, scroller: &gtk::ScrolledWindow, lines: i32) {
         return;
     }
     let (_, natural, ..) = view.measure(gtk::Orientation::Vertical, view.width());
-    scroller.set_vscrollbar_policy(match natural > most {
+    let policy = match natural > most {
         true => gtk::PolicyType::Automatic,
         false => gtk::PolicyType::External,
-    });
+    };
+    if scroller.vscrollbar_policy() == policy {
+        return;
+    }
+    scroller.set_vscrollbar_policy(policy);
+    if natural > most {
+        view.scroll_mark_onscreen(&view.buffer().get_insert());
+    } else {
+        scroller.vadjustment().set_value(0.0);
+    }
 }

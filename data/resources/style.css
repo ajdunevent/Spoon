@@ -52,6 +52,9 @@ button.message-menu:hover { opacity: 1; }
 }
 /* Nested quotes: a bar each, faded and shrunk only once. */
 .bubble .quote .quote { opacity: 1; font-size: inherit; margin-bottom: 0; }
+/* What a message is made of: quotes within its text, and code. */
+.bubble .quoted { border-left: 3px solid alpha(currentColor, 0.25); padding-left: 9px; color: alpha(currentColor, 0.8); }
+.bubble .code { background-color: alpha(currentColor, 0.07); border-radius: 8px; }
 /* No taller than the time beside it: a reply mustn’t make the message grow. */
 button.reply-badge { min-height: 18px; min-width: 0; padding: 0 7px; margin: -2px 2px; }
 /* Over the message's edge, so not see-through, and set off from it. */
@@ -81,10 +84,8 @@ button.reaction:checked { background-color: mix(@window_bg_color, @window_fg_col
 }
 .composer-box textview, .composer-box textview > text { background: none; }
 .composer-button, .composer button.send { min-width: 36px; min-height: 36px; padding: 0; }
-/* Still a full-height target, but with no room to spare beside the text.
-   From Piopio. */
-.composer menubutton.add-button { min-width: 0; }
-.composer menubutton.add-button > button { min-width: 28px; }
+/* As wide as the others, with the text close by. */
+.composer menubutton.add-button { margin-right: -2px; }
 /* The lock: quiet when encrypted. Unencrypted, its "!" takes the theme's warning color. */
 .composer .encryption.on { color: alpha(currentColor, 0.45); }
 

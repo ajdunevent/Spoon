@@ -124,6 +124,12 @@ mod imp {
     }
 }
 
+/// A long word that has to be broken is broken as it is: a hyphen would look
+/// like a part of an address or of code.
+pub fn no_hyphens() -> pango::AttrInt {
+    pango::AttrInt::new_insert_hyphens(false)
+}
+
 /// How far a highlight goes past the name, and how round it is.
 const PAD: f32 = 2.0;
 const ROUND: f32 = 4.0;
@@ -183,6 +189,7 @@ impl Rich {
             all.insert(shape);
         }
         if !places.is_empty() {
+            all.insert(no_hyphens());
             label.set_attributes(Some(&all));
         }
         label.set_parent(&rich);

@@ -30,6 +30,7 @@ mod manage;
 mod marks;
 mod moving;
 mod panel;
+mod parts;
 mod people;
 mod player;
 mod poll;

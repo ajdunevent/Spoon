@@ -9,6 +9,7 @@ use ruma::html::{Html, NodeRef, SanitizerConfig};
 
 /// Around text its sender covered up. They're for private use, so no text has
 /// a meaning for them; what comes in loses them.
+use spoon_dbus::Part;
 pub use spoon_dbus::{CODE_END, CODE_START, COVER_END, COVER_START, EMOJI_END, EMOJI_START};
 
 pub fn escape(text: &str) -> String {
@@ -56,6 +57,121 @@ pub fn from_html(html: &str) -> String {
         writer.node(&node);
     }
     writer.out.trim().to_owned()
+}
+
+/// The parts of a message that go below each other. None if it's all one text.
+pub fn parts(html: &str) -> Vec<Part> {
+    let html = Html::parse(html);
+    html.sanitize_with(&SanitizerConfig::compat().remove_reply_fallback());
+    let mut parts = Parts::default();
+    for node in html.children() {
+        parts.node(&node);
+    }
+    parts.end();
+    match parts.all.as_slice() {
+        [(kind, 0, 0, _, _)] if kind == "text" => Vec::new(),
+        _ => parts.all,
+    }
+}
+
+#[derive(Default)]
+struct Parts {
+    all: Vec<Part>,
+    /// What's being written.
+    text: Writer,
+    /// Numbers for ordered lists, None for bullets.
+    lists: Vec<Option<i64>>,
+    quotes: u32,
+    /// The bullet or number that the next part gets.
+    mark: String,
+}
+
+impl Parts {
+    fn add(&mut self, kind: &str, markup: String) {
+        let lists = u32::try_from(self.lists.len()).unwrap_or(0);
+        let mark = std::mem::take(&mut self.mark);
+        self.all
+            .push((kind.to_owned(), lists, self.quotes, mark, markup));
+    }
+
+    /// What's written so far is a part.
+    fn end(&mut self) {
+        let text = std::mem::take(&mut self.text).out.trim().to_owned();
+        if !text.is_empty() {
+            self.add("text", text);
+        }
+    }
+
+    fn children(&mut self, node: &NodeRef) {
+        self.end();
+        for child in node.children() {
+            self.node(&child);
+        }
+        self.end();
+    }
+
+    fn list(&mut self, first: Option<i64>, node: &NodeRef) {
+        self.end();
+        self.lists.push(first);
+        self.children(node);
+        self.lists.pop();
+    }
+
+    fn node(&mut self, node: &NodeRef) {
+        let element = node.as_element().map(|e| e.to_matrix().element);
+        match element {
+            Some(MatrixElement::P | MatrixElement::Div(_)) => self.children(node),
+            Some(MatrixElement::H(_)) => {
+                self.end();
+                self.text.wrap("<b>", "</b>", node);
+                self.end();
+            }
+            Some(MatrixElement::Blockquote) => {
+                self.end();
+                self.quotes += 1;
+                self.children(node);
+                self.quotes -= 1;
+            }
+            Some(MatrixElement::Hr) => {
+                self.end();
+                self.add("line", String::new());
+            }
+            Some(MatrixElement::Ul) => self.list(None, node),
+            Some(MatrixElement::Ol(list)) => self.list(Some(list.start.unwrap_or(1)), node),
+            Some(MatrixElement::Li) if !self.lists.is_empty() => {
+                self.end();
+                self.mark = match self.lists.last_mut() {
+                    Some(Some(n)) => {
+                        let mark = format!("{n}.");
+                        *n = n.saturating_add(1);
+                        mark
+                    }
+                    _ => "•".to_owned(),
+                };
+                self.children(node);
+                if !self.mark.is_empty() {
+                    // It has nothing in it.
+                    self.add("text", String::new());
+                }
+            }
+            Some(MatrixElement::Pre) => {
+                self.end();
+                let mut code = Writer {
+                    in_pre: true,
+                    ..Writer::default()
+                };
+                code.children(node);
+                let code = code.out.trim_end_matches('\n');
+                let code = match language(node) {
+                    Some(l) => format!("{CODE_START}{}\n{code}{CODE_END}", escape(&l)),
+                    None => code.to_owned(),
+                };
+                self.add("code", code);
+            }
+            // Any of those within a word or a table is only text there.
+            _ => self.text.node(node),
+        }
+    }
 }
 
 /// One line's worth of text from markup, without what's covered up. None if
@@ -115,18 +231,33 @@ struct Writer {
     in_cover: bool,
     /// Numbers for ordered lists, None for bullets.
     lists: Vec<Option<i64>>,
+    /// How long it was after the last bullet: what's next goes beside that.
+    bullet: usize,
 }
 
 impl Writer {
-    /// Starts a new line unless at the start of one.
-    fn line(&mut self) {
-        // Tags opened since the last text don't count.
-        let mut rest = self.out.trim_end_matches(' ');
-        while rest.ends_with('>') && !rest.ends_with("/a>") {
+    /// What's written so far, up to the last text: tags after it don't count.
+    fn written(&self) -> &str {
+        let mut rest = self.out.as_str();
+        while rest.len() > self.bullet && rest.ends_with('>') && !rest.ends_with("/a>") {
             let Some(start) = rest.rfind('<') else { break };
             rest = &rest[..start];
         }
-        if !rest.is_empty() && !rest.ends_with('\n') {
+        rest
+    }
+
+    fn at_line_start(&self) -> bool {
+        let rest = self.written();
+        let bullet = self.bullet > 0 && rest.len() == self.bullet;
+        bullet || rest.is_empty() || rest.ends_with('\n')
+    }
+
+    /// Starts a new line unless at the start of one.
+    fn line(&mut self) {
+        while self.out.len() > self.bullet && self.out.ends_with(' ') {
+            self.out.pop();
+        }
+        if !self.at_line_start() {
             self.out.push('\n');
         }
     }
@@ -145,7 +276,13 @@ impl Writer {
 
     fn block(&mut self, open: &str, close: &str, node: &NodeRef) {
         self.line();
-        self.wrap(open, close, node);
+        self.out.push_str(open);
+        let start = self.out.len();
+        self.children(node);
+        // The last line's end is for what comes after.
+        let kept = self.out.trim_end_matches('\n').len().max(start);
+        self.out.truncate(kept);
+        self.out.push_str(close);
         self.line();
     }
 
@@ -157,7 +294,7 @@ impl Writer {
         // As browsers do: any run of white space is one space, and none
         // starts a line.
         let mut collapsed = String::new();
-        let mut space = self.out.is_empty() || self.out.ends_with(['\n', ' ']);
+        let mut space = self.at_line_start() || self.written().ends_with(' ');
         for c in text.chars() {
             if c.is_ascii_whitespace() {
                 if !space {
@@ -224,20 +361,29 @@ impl Writer {
                 self.lists.pop();
             }
             MatrixElement::Li => {
+                if self.bullet > 0 && self.out.len() == self.bullet {
+                    self.out.push('\n');
+                }
                 self.line();
                 for _ in 1..self.lists.len() {
                     self.out.push_str("    ");
                 }
                 let bullet = match self.lists.last_mut() {
                     Some(Some(n)) => {
-                        let bullet = format!("{n}. ");
+                        let bullet = format!("{n}.\u{a0}");
                         *n = n.saturating_add(1);
                         bullet
                     }
-                    _ => "• ".to_owned(),
+                    _ => "•\u{a0}".to_owned(),
                 };
+                // Not left behind when a long word goes to the next line.
                 self.out.push_str(&bullet);
+                self.bullet = self.out.len();
                 self.children(node);
+                if self.out.len() == self.bullet {
+                    self.out.push('\n');
+                }
+                self.bullet = 0;
             }
             MatrixElement::A(anchor) if !self.in_link && anchor.href.is_some() => {
                 let href = element
@@ -307,7 +453,7 @@ mod tests {
             from_html(
                 "<p>So:</p><pre><code class=\"language-rust\">let a = &amp;b;\n</code></pre>"
             ),
-            format!("So:\n<tt>{CODE_START}rust\nlet a = &amp;b;\n{CODE_END}</tt>")
+            format!("So:\n<tt>{CODE_START}rust\nlet a = &amp;b;{CODE_END}</tt>")
         );
     }
 
@@ -319,11 +465,11 @@ mod tests {
         );
         assert_eq!(
             from_html("x<ul><li>one</li><li>two</li></ul>y"),
-            "x\n• one\n• two\ny"
+            "x\n•\u{a0}one\n•\u{a0}two\ny"
         );
         assert_eq!(
             from_html("<ol start=\"3\"><li>a</li><li>b</li></ol>"),
-            "3. a\n4. b"
+            "3.\u{a0}a\n4.\u{a0}b"
         );
         assert_eq!(
             from_html("<pre><code>a\n  b &lt;</code></pre>"),
@@ -333,6 +479,72 @@ mod tests {
             from_html("<a href=\"https://matrix.to/#/@a:b.org\">A</a>, hi"),
             "<a href=\"https://matrix.to/#/@a:b.org\">A</a>, hi"
         );
+    }
+
+    #[test]
+    fn lines_and_spaces() {
+        let shown = |html: &str| from_html(html).replace('\u{a0}', "_");
+        // As Markdown is turned into HTML: with line breaks between blocks.
+        assert_eq!(
+            shown("<p>a</p>\n<pre><code>b\n</code></pre>\n<p>c</p>\n"),
+            "a\n<tt>b</tt>\nc"
+        );
+        assert_eq!(
+            shown("<blockquote>\n<p>a</p>\n</blockquote>\n<h1>b</h1>"),
+            "<i>a</i>\n<b>b</b>"
+        );
+        assert_eq!(shown("a <b> b</b> c"), "a <b>b</b> c");
+        // Blocks in a list, empty ones, and lists in lists.
+        assert_eq!(
+            shown(
+                "<ul>\n<li>\n<p>a</p>\n</li>\n<li></li>\n<li><ul><li><b>c</b></li></ul></li>\n</ul>\n<h1>d</h1>"
+            ),
+            "•_a\n•_\n•_\n    •_<b>c</b>\n<b>d</b>"
+        );
+        assert_eq!(
+            shown("<pre><code class=\"language-c\"></code></pre>"),
+            format!("<tt>{CODE_START}c\n{CODE_END}</tt>")
+        );
+    }
+
+    #[test]
+    fn in_parts() {
+        let shown = |html: &str| -> Vec<String> {
+            let parts = parts(html).into_iter();
+            parts
+                .map(|(kind, lists, quotes, mark, text)| {
+                    format!("{kind} {lists} {quotes} {mark} {text}")
+                })
+                .collect()
+        };
+        assert!(shown("a <b>b</b><br>c").is_empty());
+        assert!(shown("<p>a</p>\n").is_empty());
+        assert_eq!(
+            shown(
+                "<h1>a</h1>\n<ul>\n<li>b\n<ol start=\"9\"><li><p>c</p><p>d</p></li></ol></li>\n\
+                 <li></li>\n</ul>\n<blockquote>\n<p>e</p>\n<ul><li>f</li></ul></blockquote><hr>g"
+            ),
+            [
+                "text 0 0  <b>a</b>",
+                "text 1 0 • b",
+                "text 2 0 9. c",
+                "text 2 0  d",
+                "text 1 0 • ",
+                "text 0 1  e",
+                "text 1 1 • f",
+                "line 0 0  ",
+                "text 0 0  g",
+            ]
+        );
+        assert_eq!(
+            shown("<pre><code class=\"language-c\">a &lt;\n  b\n</code></pre><pre>c</pre>"),
+            [
+                format!("code 0 0  {CODE_START}c\na &lt;\n  b{CODE_END}"),
+                "code 0 0  c".to_owned()
+            ]
+        );
+        // Where a block can't be a part of its own, it's as before.
+        assert!(shown("<b><p>a</p><p>b</p></b>").is_empty());
     }
 
     #[test]

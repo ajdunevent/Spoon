@@ -13,17 +13,18 @@ pub const COVER_LINK: &str = "spoon-cover:";
 
 /// Draws covers over the parts for which `open` says no; clicking one
 /// activates [`COVER_LINK`].
-pub fn cover(markup: &str, open: impl Fn(usize) -> bool) -> String {
+///
+/// `n`: how many covers there were before, which counts on.
+pub fn cover(markup: &str, n: &mut usize, open: impl Fn(usize) -> bool) -> String {
     if !markup.contains(COVER_START) {
         return markup.to_owned();
     }
     let mut out = String::new();
     let mut rest = markup;
-    let mut n = 0;
     while let Some((before, after)) = rest.split_once(COVER_START) {
         out.push_str(before);
         let (inside, next) = after.split_once(COVER_END).unwrap_or((after, ""));
-        if open(n) {
+        if open(*n) {
             out.push_str(inside);
         } else {
             out.push_str(&format!(
@@ -31,7 +32,7 @@ pub fn cover(markup: &str, open: impl Fn(usize) -> bool) -> String {
                 blocks(&emoji(inside).0)
             ));
         }
-        n += 1;
+        *n += 1;
         rest = next;
     }
     out.push_str(rest);
@@ -323,10 +324,10 @@ mod tests {
         let markup =
             format!("a {COVER_START}<b>x &amp;</b> y{COVER_END} b {COVER_START}z{COVER_END}");
         assert_eq!(
-            cover(&markup, |n| n == 1),
+            cover(&markup, &mut 0, |n| n == 1),
             "a <a href=\"spoon-cover:0\">█ █ █</a> b z"
         );
-        assert_eq!(cover("plain", |_| false), "plain");
+        assert_eq!(cover("plain", &mut 0, |_| false), "plain");
     }
 
     #[test]
@@ -338,7 +339,7 @@ mod tests {
         assert_eq!(found[0], ("mxc://a.b/c".into(), ":cat:".into()));
         // Covered up, it looks like any other character.
         let covered = format!("{COVER_START}{cat}{COVER_END}");
-        assert!(!cover(&covered, |_| false).contains("mxc"));
+        assert!(!cover(&covered, &mut 0, |_| false).contains("mxc"));
     }
 
     #[test]
