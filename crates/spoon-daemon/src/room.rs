@@ -66,7 +66,7 @@ use crate::problem::failed;
 use crate::rooms::Page;
 use crate::secrets::{hex, random};
 use crate::settings::{Choices, Settings};
-use crate::{access, markup, media, packs, photo, rules, search};
+use crate::{access, markup, media, packs, photo, rules, search, used};
 
 /// How many events to load at a time.
 const PAGE: u16 = 40;
@@ -1106,11 +1106,15 @@ impl RoomInterface {
         emoji: &str,
     ) -> zbus::fdo::Result<()> {
         let _working = access::check(&header)?;
-        self.shared
+        let added = self
+            .shared
             .timeline()
             .toggle_reaction(&Self::id(id)?, emoji)
             .await
             .map_err(failed)?;
+        if added {
+            used::add_soon(&self.shared.live.room().client(), emoji);
+        }
         Ok(())
     }
 
@@ -1186,6 +1190,7 @@ impl RoomInterface {
             .send(sticker.into())
             .await
             .map_err(failed)?;
+        used::add_sticker_soon(&self.shared.live.room().client(), uri);
         Ok(())
     }
 

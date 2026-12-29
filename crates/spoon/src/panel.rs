@@ -3,18 +3,31 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use adw::{gdk, gio, glib, gtk};
 use emojis::Group;
 use spoon_dbus::{AccountProxy, Pack};
 
+use crate::drawer::{Drawer, panel_width};
 use crate::i18n::gettext;
 use crate::util::load_picture;
 
 /// How wide each one's place is, at least.
 const EMOJI: i32 = 52;
 const STICKER: i32 = 84;
+/// How tall a line is.
+const EMOJI_LINE: i32 = 48;
+const STICKER_LINE: i32 = 68;
+/// What's beside them, both sides together. See style.css.
+const EDGES: i32 = 24;
+/// How many lines have their buttons at once, about those that show at first.
+const AT_ONCE: u32 = 8;
+/// How long making more may take in each frame.
+const A_WHILE: Duration = Duration::from_millis(4);
+/// How long after a change of the width another belongs to it.
+const HOLD: Duration = Duration::from_secs(1);
 
 /// What was chosen.
 pub enum Pick {
@@ -22,6 +35,13 @@ pub enum Pick {
     /// By name, without colons, and URI.
     Picture(String, String),
     Sticker(String),
+}
+
+/// One that the user often reacts with. By name and URI if it's a picture.
+#[derive(PartialEq)]
+pub enum Liked {
+    Emoji(&'static str),
+    Picture(String, String),
 }
 
 #[derive(Clone)]
@@ -36,8 +56,8 @@ enum Line {
 }
 
 pub struct Panel {
-    pub widget: gtk::Revealer,
-    pub clamp: adw::Clamp,
+    /// The messages, and this below them.
+    pub widget: Drawer,
     tabs: gtk::Box,
     emoji_tab: gtk::ToggleButton,
     search: gtk::SearchEntry,
@@ -50,7 +70,21 @@ pub struct Panel {
     pictures: Cell<bool>,
     width: Cell<i32>,
     /// Whether there's a picture for each of the newest emoji.
-    shown: RefCell<HashMap<&'static str, bool>>,
+    /// Lines whose buttons are still to be made: there are too many to make
+    /// them all before anything shows.
+    waiting: RefCell<Vec<(gtk::ListItem, gtk::Box, Vec<One>)>>,
+    making: Cell<bool>,
+    /// What there is with the current search, and the most used, of which
+    /// only as many show as fit into a line.
+    parts: RefCell<Vec<(String, Vec<One>)>>,
+    used: RefCell<Vec<One>>,
+    used_emoji: RefCell<Vec<String>>,
+    used_stickers: RefCell<Vec<String>>,
+    /// The line that's at the top at first.
+    first: Cell<u32>,
+    /// Which one stays at the top while the width changes, and since when.
+    top: Cell<Option<(usize, Instant)>>,
+    account: AccountProxy<'static>,
     picked: RefCell<Option<Rc<dyn Fn(Pick)>>>,
 }
 
@@ -68,7 +102,8 @@ fn group_name(group: Group) -> String {
 }
 
 impl Panel {
-    pub fn new(account: &AccountProxy<'static>) -> Rc<Self> {
+    /// `above`: what makes room for it.
+    pub fn new(account: &AccountProxy<'static>, above: &impl IsA<gtk::Widget>) -> Rc<Self> {
         let tab = |label: String| {
             gtk::ToggleButton::builder()
                 .label(label)
@@ -128,15 +163,10 @@ impl Panel {
         body.append(&tabs);
         body.append(&line);
         body.append(&stack);
-        let clamp = adw::Clamp::builder().maximum_size(860).child(&body).build();
-        let widget = gtk::Revealer::builder()
-            .transition_type(gtk::RevealerTransitionType::SlideUp)
-            .child(&clamp)
-            .visible(false)
-            .build();
+        let l = lines.clone();
+        let widget = Drawer::new(above, &body, move || l.remove_all());
         let this = Rc::new(Self {
             widget,
-            clamp,
             tabs,
             emoji_tab: emoji_tab.clone(),
             search: search.clone(),
@@ -147,10 +177,18 @@ impl Panel {
             packs: RefCell::default(),
             pictures: Cell::new(true),
             width: Cell::new(336),
-            shown: RefCell::default(),
+            waiting: RefCell::default(),
+            making: Cell::default(),
+            parts: RefCell::default(),
+            used: RefCell::default(),
+            used_emoji: RefCell::default(),
+            used_stickers: RefCell::default(),
+            first: Cell::default(),
+            top: Cell::default(),
+            account: account.clone(),
             picked: RefCell::default(),
         });
-        list.set_factory(Some(&this.factory(account)));
+        list.set_factory(Some(&this.factory()));
         let weak = Rc::downgrade(&this);
         ruler.connect_resize(move |_, width, _| {
             let weak = weak.clone();
@@ -160,7 +198,7 @@ impl Panel {
                     let before = this.columns();
                     this.width.set(width);
                     if this.columns() != before {
-                        this.fill();
+                        this.lay_out(true);
                     }
                 }
             });
@@ -205,17 +243,24 @@ impl Panel {
                 this.close();
             }
         });
-        let weak = Rc::downgrade(&this);
-        this.widget.connect_child_revealed_notify(move |r| {
-            // Otherwise a line of it would stay.
-            if !r.reveals_child() {
-                r.set_visible(false);
+        if let Some(place) = this.list.vadjustment() {
+            let weak = Rc::downgrade(&this);
+            let more = move |_: &gtk::Adjustment| {
                 if let Some(this) = weak.upgrade() {
-                    this.lines.remove_all();
+                    this.make_more();
                 }
-            }
-        });
+            };
+            place.connect_changed(more.clone());
+            place.connect_value_changed(more);
+        }
         this
+    }
+
+    /// The most used first, for the next time this opens: while it's open
+    /// nothing in it moves.
+    pub fn set_used(&self, emoji: Vec<String>, stickers: Vec<String>) {
+        self.used_emoji.replace(emoji);
+        self.used_stickers.replace(stickers);
     }
 
     /// `pictures`: offer those of `packs`, too. `stickers`: and those.
@@ -234,9 +279,13 @@ impl Panel {
             self.emoji_tab.set_active(true);
         }
         self.search.set_text("");
+        // Before it's known from the ruler, which hasn't been shown yet.
+        let room = panel_width(self.widget.width());
+        if room > EDGES {
+            self.width.set(room - EDGES);
+        }
         self.fill();
-        self.widget.set_visible(true);
-        self.widget.set_reveal_child(true);
+        self.widget.set_open(true);
         if stickers {
             let tab = match self.emoji_tab.is_active() {
                 true => self.tabs.first_child(),
@@ -250,22 +299,24 @@ impl Panel {
 
     /// There are others to choose from now.
     pub fn update(&self, packs: &[Pack]) {
-        if self.widget.reveals_child() && *self.packs.borrow() != packs {
+        if self.is_open() && *self.packs.borrow() != packs {
             self.packs.replace(packs.to_vec());
             self.fill();
         }
     }
 
     pub fn close(&self) {
-        self.widget.set_reveal_child(false);
-        // Nothing would say when it's done if it isn't even shown.
-        if !self.widget.is_mapped() {
-            self.widget.set_visible(false);
-        }
+        self.widget.set_open(false);
+    }
+
+    /// Open for what's being written, not to react to something: only then
+    /// there are stickers.
+    pub fn is_for_writing(&self) -> bool {
+        self.is_open() && self.tabs.get_visible()
     }
 
     pub fn is_open(&self) -> bool {
-        self.widget.reveals_child()
+        self.widget.is_open()
     }
 
     fn columns(&self) -> usize {
@@ -281,8 +332,8 @@ impl Panel {
         let wanted = self.search.text().trim().to_lowercase();
         let wanted = wanted.trim_matches(':');
         let mut parts: Vec<(String, Vec<One>)> = Vec::new();
-        let packs = self.packs.borrow();
-        let packs = packs.iter().filter(|p| match emoji {
+        let all = self.packs.borrow();
+        let packs = all.iter().filter(|p| match emoji {
             true => p.emoji && self.pictures.get(),
             false => p.stickers,
         });
@@ -294,7 +345,8 @@ impl Panel {
         }
         if emoji {
             for one in emojis::iter() {
-                let fits = one.name().to_lowercase().contains(wanted)
+                let fits = wanted.is_empty()
+                    || one.name().to_lowercase().contains(wanted)
                     || one.shortcodes().any(|code| code.contains(wanted));
                 if !fits || !self.can_show(one) {
                     continue;
@@ -306,27 +358,124 @@ impl Panel {
                 }
             }
         }
-        let columns = self.columns();
-        let mut lines = Vec::new();
-        for (name, cells) in parts.into_iter().filter(|(_, c)| !c.is_empty()) {
-            lines.push(glib::BoxedAnyObject::new(Line::Title(name)));
-            for some in cells.chunks(columns) {
-                lines.push(glib::BoxedAnyObject::new(Line::Cells(some.to_vec())));
+        let used = match emoji {
+            _ if !wanted.is_empty() => Vec::new(),
+            true => {
+                let packs: &[Pack] = if self.pictures.get() { &all } else { &[] };
+                self.known(&self.used_emoji.borrow(), packs)
             }
-        }
+            false => {
+                let used = self.used_stickers.borrow();
+                let used = used.iter().filter_map(|u| picture(u, &all, |p| p.stickers));
+                used.collect()
+            }
+        };
+        let used = used.into_iter().filter_map(|l| match l {
+            Liked::Emoji(emoji) => emojis::get(emoji).map(One::Emoji),
+            Liked::Picture(name, uri) => Some(One::Picture(name, uri)),
+        });
+        self.used.replace(used.collect());
+        parts.retain(|(_, cells)| !cells.is_empty());
+        self.parts.replace(parts);
         self.nothing.set_label(&if !wanted.is_empty() {
             gettext("Nothing found")
         } else {
             gettext("No stickers yet. You can add some in your account’s preferences.")
         });
+        self.lay_out(false);
+    }
+
+    /// `stay`: with what's at the top now still there, in other columns.
+    fn lay_out(&self, stay: bool) {
+        let columns = self.columns();
+        let place = self.list.vadjustment();
+        // By their number, those of the lines above.
+        let count = |line: &glib::Object| match line.downcast_ref::<glib::BoxedAnyObject>() {
+            Some(line) => match &*line.borrow::<Line>() {
+                Line::Cells(cells) => cells.len(),
+                Line::Title(_) => 0,
+            },
+            None => 0,
+        };
+        // The most used have the first line, and there's a title above it.
+        let own = if self.used.borrow().is_empty() { 0 } else { 2 };
+        let (mut above, mut page) = (0, 0.0);
+        if let Some(place) = place.as_ref().filter(|p| stay && p.value() > 0.0) {
+            let line = place.upper() / f64::from(self.lines.n_items().max(1));
+            page = place.page_size() / line;
+            // One change after another would move it bit by bit.
+            let known = self.top.get().filter(|(_, at)| at.elapsed() < HOLD);
+            above = known.map_or_else(
+                || {
+                    let first = (place.value() / line).round() as u32;
+                    let lines = (own..first).filter_map(|i| self.lines.item(i));
+                    lines.map(|l| count(&l)).sum()
+                },
+                |(top, _)| top,
+            );
+        }
+        self.top.set((above > 0).then(|| (above, Instant::now())));
+        let mut lines = Vec::new();
+        let mut add = |name: &str, cells: &[One]| {
+            lines.push(glib::BoxedAnyObject::new(Line::Title(name.to_owned())));
+            for some in cells.chunks(columns) {
+                lines.push(glib::BoxedAnyObject::new(Line::Cells(some.to_vec())));
+            }
+        };
+        let used = self.used.borrow();
+        let parts = self.parts.borrow();
+        if !used.is_empty() && !parts.is_empty() {
+            let shown = &used[..used.len().min(columns)];
+            add(&gettext("Frequently Used"), shown);
+        }
+        for (name, cells) in parts.iter() {
+            add(name, cells);
+        }
+        let mut before = 0;
+        let first = lines.iter().enumerate().position(|(i, l)| {
+            if i >= own as usize {
+                before += count(l.upcast_ref());
+            }
+            above > 0 && before > above
+        });
+        let first = first.unwrap_or(0) as u32;
+        self.first.set(first);
         let shown = if lines.is_empty() { "nothing" } else { "list" };
         self.stack.set_visible_child_name(shown);
+        let was = place.as_ref().map_or(0.0, gtk::Adjustment::value);
         self.lines.splice(0, self.lines.n_items(), &lines);
-        if !lines.is_empty() {
-            if let Some(place) = self.list.vadjustment() {
-                place.set_value(0.0);
-            }
+        let (false, Some(place)) = (lines.is_empty(), place) else {
+            return;
+        };
+        if first == 0 {
+            place.set_value(0.0);
+            return;
         }
+        // Coming from above, it's put at the bottom, so that has to be the
+        // last one of the page.
+        let to = match f64::from(first * EMOJI_LINE as u32) < was {
+            true => first,
+            false => (first + (page as u32).saturating_sub(1)).min(self.lines.n_items() - 1),
+        };
+        let _ = self
+            .list
+            .activate_action("list.scroll-to-item", Some(&to.to_variant()));
+    }
+
+    /// Those that are there to react with, each once: emoji that can be shown,
+    /// and pictures if they're in one of `packs`.
+    pub fn known(&self, all: &[String], packs: &[Pack]) -> Vec<Liked> {
+        let mut known: Vec<Liked> = Vec::new();
+        for one in all {
+            let found = if one.starts_with("mxc://") {
+                picture(one, packs, |p| p.emoji)
+            } else {
+                let emoji = emojis::get(one).filter(|e| self.can_show(e));
+                emoji.map(|e| Liked::Emoji(e.as_str()))
+            };
+            known.extend(found.filter(|f| !known.contains(f)));
+        }
+        known
     }
 
     /// Fonts don't have the newest ones at first.
@@ -334,15 +483,18 @@ impl Panel {
         if emoji.unicode_version().major() < 14 {
             return true;
         }
-        let known = |known: &mut HashMap<_, bool>| {
+        // The same in every chat.
+        thread_local! {
+            static KNOWN: RefCell<HashMap<&'static str, bool>> = RefCell::default();
+        }
+        KNOWN.with_borrow_mut(|known| {
             *known
                 .entry(emoji.as_str())
                 .or_insert_with(|| drawn(&self.list, emoji.as_str()))
-        };
-        known(&mut self.shown.borrow_mut())
+        })
     }
 
-    fn factory(self: &Rc<Self>, account: &AccountProxy<'static>) -> gtk::SignalListItemFactory {
+    fn factory(self: &Rc<Self>) -> gtk::SignalListItemFactory {
         let factory = gtk::SignalListItemFactory::new();
         factory.connect_setup(|_, item| {
             if let Some(item) = item.downcast_ref::<gtk::ListItem>() {
@@ -354,7 +506,7 @@ impl Panel {
                 item.set_child(Some(&gtk::Box::builder().homogeneous(true).build()));
             }
         });
-        let (weak, account) = (Rc::downgrade(self), account.clone());
+        let weak = Rc::downgrade(self);
         factory.connect_bind(move |_, item| {
             let (Some(this), Some(item)) = (weak.upgrade(), item.downcast_ref::<gtk::ListItem>())
             else {
@@ -365,9 +517,6 @@ impl Panel {
             let (Some(line), Some(row)) = (line, row) else {
                 return;
             };
-            while let Some(child) = row.first_child() {
-                row.remove(&child);
-            }
             match &*line.borrow::<Line>() {
                 Line::Title(name) => row.append(
                     &gtk::Label::builder()
@@ -378,17 +527,92 @@ impl Panel {
                         .build(),
                 ),
                 Line::Cells(cells) => {
-                    for cell in cells {
-                        row.append(&this.button(cell, &account));
-                    }
-                    // The others stay in line with those above.
-                    for _ in cells.len()..this.columns() {
-                        row.append(&gtk::Box::new(gtk::Orientation::Horizontal, 0));
+                    row.set_height_request(match this.emoji_tab.is_active() {
+                        true => EMOJI_LINE,
+                        false => STICKER_LINE,
+                    });
+                    // Those that show at first.
+                    let at = item.position().saturating_add(1);
+                    if (this.first.get()..this.first.get() + AT_ONCE).contains(&at) {
+                        this.make(&row, cells);
+                    } else {
+                        this.waiting
+                            .borrow_mut()
+                            .push((item.clone(), row, cells.clone()));
+                        this.make_more();
                     }
                 }
             }
         });
+        let weak = Rc::downgrade(self);
+        factory.connect_unbind(move |_, item| {
+            let item = item.downcast_ref::<gtk::ListItem>();
+            let row = item.and_then(|i| i.child().and_downcast::<gtk::Box>());
+            let (Some(this), Some(row)) = (weak.upgrade(), row) else {
+                return;
+            };
+            this.waiting.borrow_mut().retain(|(_, r, _)| *r != row);
+            while let Some(child) = row.first_child() {
+                row.remove(&child);
+            }
+            row.set_height_request(-1);
+        });
         factory
+    }
+
+    fn make(self: &Rc<Self>, row: &gtk::Box, cells: &[One]) {
+        for cell in cells {
+            row.append(&self.button(cell, &self.account));
+        }
+        // The others stay in line with those above.
+        for _ in cells.len()..self.columns() {
+            row.append(&gtk::Box::new(gtk::Orientation::Horizontal, 0));
+        }
+    }
+
+    /// Makes the buttons of lines that show or soon may, a few in each frame.
+    fn make_more(self: &Rc<Self>) {
+        if self.making.replace(true) {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        self.list.add_tick_callback(move |list, _| {
+            let Some(this) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let place = list.vadjustment().filter(|p| p.upper() > 0.0);
+            let Some(place) = place.filter(|_| !this.waiting.borrow().is_empty()) else {
+                // Nothing to do, or nothing is laid out yet.
+                let done = this.waiting.borrow().is_empty();
+                this.making.set(!done);
+                return match done {
+                    true => glib::ControlFlow::Break,
+                    false => glib::ControlFlow::Continue,
+                };
+            };
+            // Which lines show. About: titles aren't as tall as the others.
+            let line = place.upper() / f64::from(this.lines.n_items().max(1));
+            let (first, page) = (place.value() / line, place.page_size() / line);
+            let from = Instant::now();
+            while from.elapsed() < A_WHILE {
+                let nearest = {
+                    let waiting = this.waiting.borrow();
+                    let far = waiting.iter().enumerate().map(|(i, (item, ..))| {
+                        let at = f64::from(item.position());
+                        (i, (first - at).max(at - first - page).max(0.0))
+                    });
+                    far.min_by(|a, b| a.1.total_cmp(&b.1))
+                };
+                let Some((i, _)) = nearest.filter(|(_, far)| *far <= page + 1.0) else {
+                    // Again when it's scrolled.
+                    this.making.set(false);
+                    return glib::ControlFlow::Break;
+                };
+                let (_, row, cells) = this.waiting.borrow_mut().swap_remove(i);
+                this.make(&row, &cells);
+            }
+            glib::ControlFlow::Continue
+        });
     }
 
     fn pick(&self, pick: Pick) {
@@ -499,6 +723,14 @@ impl Panel {
         });
         button.add_controller(click);
     }
+}
+
+/// The one with that URI, if it's in one of the packs of this kind.
+fn picture(uri: &str, packs: &[Pack], kind: impl Fn(&Pack) -> bool) -> Option<Liked> {
+    let packs = packs.iter().filter(|p| kind(p));
+    let mut pictures = packs.flat_map(|p| &p.pictures);
+    let (name, uri) = pictures.find(|(_, u)| u == uri)?;
+    Some(Liked::Picture(name.clone(), uri.clone()))
 }
 
 /// Whether it shows as one picture of the emoji font. Where that lacks one,

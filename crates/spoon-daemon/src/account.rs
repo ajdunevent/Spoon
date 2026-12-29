@@ -167,6 +167,11 @@ impl Account {
             bus.clone(),
             path.clone(),
         ));
+        tasks.spawn(crate::used::follow(
+            client.clone(),
+            bus.clone(),
+            path.clone(),
+        ));
         tasks.spawn(crate::ring::follow(
             client.clone(),
             list.clone(),

@@ -114,7 +114,7 @@ pub fn show(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::Preference
     dialog.connect_closed(move |_| {
         a.emoji_shown.take();
     });
-    let (rooms, w) = (account.rooms.clone(), window.clone());
+    let (rooms, w, a) = (account.rooms.clone(), window.clone(), account.clone());
     glib::spawn_future_local(async move {
         let known = rooms.clone();
         let on = w.try_call(async move { known.get_emoji_reactions().await });
@@ -123,6 +123,7 @@ pub fn show(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::Preference
         react.set_sensitive(true);
         react.connect_active_notify(move |row| {
             let (w, rooms, on) = (w.clone(), rooms.clone(), row.is_active());
+            a.picture_reactions.set(on);
             glib::spawn_future_local(async move {
                 w.try_call(async move { rooms.set_emoji_reactions(on).await })
                     .await;

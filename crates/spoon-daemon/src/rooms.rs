@@ -60,7 +60,7 @@ use crate::ring::{self, Rings};
 use crate::room::{OpenRoom, RoomInterface};
 use crate::secrets::hex;
 use crate::settings::Settings;
-use crate::{attached, media, own, packs, photo, search};
+use crate::{attached, media, own, packs, photo, search, used};
 
 /// One sync touches many rooms many times: collect what changed for this long
 /// before telling the window.
@@ -1570,6 +1570,32 @@ impl Rooms {
         Ok(())
     }
 
+    async fn list_used_emoji(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+    ) -> zbus::fdo::Result<Vec<String>> {
+        let _working = access::check(&header)?;
+        used::most(&self.client).await.map_err(failed)
+    }
+
+    async fn list_used_stickers(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+    ) -> zbus::fdo::Result<Vec<String>> {
+        let _working = access::check(&header)?;
+        used::stickers(&self.client).await.map_err(failed)
+    }
+
+    async fn count_emoji(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        emoji: &str,
+    ) -> zbus::fdo::Result<()> {
+        let _working = access::check(&header)?;
+        used::add_soon(&self.client, emoji);
+        Ok(())
+    }
+
     async fn list_packs(&self, #[zbus(header)] header: Header<'_>) -> zbus::fdo::Result<Vec<Pack>> {
         let _working = access::check(&header)?;
         packs::all(&self.client).await.map_err(failed)
@@ -1909,6 +1935,9 @@ impl Rooms {
 
     #[zbus(signal)]
     async fn emoji_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn used_emoji_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     /// Version of this interface.
     #[zbus(property)]

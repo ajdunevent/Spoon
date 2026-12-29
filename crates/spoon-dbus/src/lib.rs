@@ -54,6 +54,11 @@ pub struct Pack {
     pub pictures: Vec<(String, String)>,
 }
 
+/// The emoji that are always there to react with, and how many of those the
+/// user likes are below.
+pub const QUICK: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+pub const LIKED: usize = QUICK.len() - 1;
+
 /// Around text in a message's markup that its sender covered up.
 pub const COVER_START: char = '\u{F0000}';
 pub const COVER_END: char = '\u{F0001}';
@@ -213,6 +218,12 @@ pub trait Daemon {
     fn markdown(&self) -> zbus::Result<bool>;
     #[zbus(property)]
     fn set_markdown(&self, on: bool) -> zbus::Result<()>;
+
+    /// Enter starts a new line, and only sends with Ctrl.
+    #[zbus(property)]
+    fn enter_new_line(&self) -> zbus::Result<bool>;
+    #[zbus(property)]
+    fn set_enter_new_line(&self, on: bool) -> zbus::Result<()>;
 
     /// Make large photos smaller before they're sent: the last choice made.
     #[zbus(property)]
@@ -551,6 +562,16 @@ pub trait Rooms {
     /// Any emoji or stickers changed, the user's or a room's.
     #[zbus(signal)]
     fn emoji_changed(&self) -> zbus::Result<()>;
+
+    /// The emoji the user reacts with or writes, the most used first. Those
+    /// that are pictures as `mxc://` URIs, from any room.
+    fn list_used_emoji(&self) -> zbus::Result<Vec<String>>;
+    /// The stickers they send, likewise.
+    fn list_used_stickers(&self) -> zbus::Result<Vec<String>>;
+    /// One more was chosen for a message. Reactions count by themselves.
+    fn count_emoji(&self, emoji: &str) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn used_emoji_changed(&self) -> zbus::Result<()>;
 
     /// The packs of emoji and stickers in the rooms the user is in, without
     /// their own.

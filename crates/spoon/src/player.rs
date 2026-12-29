@@ -15,7 +15,7 @@ use crate::window::Window;
 pub struct Playable {
     pub stream: gtk::MediaFile,
     /// Kept open: it's gone when closed.
-    _file: OwnedFd,
+    file: OwnedFd,
 }
 
 impl Playable {
@@ -25,24 +25,17 @@ impl Playable {
         let name = format!("/proc/self/fd/{}", file.as_raw_fd());
         Self {
             stream: gtk::MediaFile::for_filename(name),
-            _file: file,
+            file,
         }
     }
 }
 
-/// A window over this one with a video in it, which stops when it closes.
+/// A window with a video in it, which stops when it closes.
 /// Returns how to start it.
-pub fn show_video(
-    window: &Rc<Window>,
-    name: &str,
-    save: impl Fn() + 'static,
-) -> impl FnOnce(Playable) + 'static {
+pub fn show_video(window: &Rc<Window>, name: &str) -> impl FnOnce(Playable) + 'static {
     let video = gtk::Video::builder().autoplay(true).vexpand(true).build();
-    let button = gtk::Button::builder()
-        .icon_name("floppy-symbolic")
-        .tooltip_text(gettext("Save As…"))
-        .build();
-    button.connect_clicked(move |_| save());
+    let file = viewer::Fetched::default();
+    let button = viewer::save_button(window, name, &file);
     let playing: Rc<RefCell<Option<Playable>>> = Rc::default();
     let (v, p) = (video.downgrade(), playing.clone());
     viewer::present(window, name, &[&button], &video, move || {
@@ -57,6 +50,8 @@ pub fn show_video(
     move |playable| {
         // Not if it was closed meanwhile.
         if video.is_mapped() {
+            file.set(&playable.file);
+            button.set_sensitive(true);
             video.set_media_stream(Some(&playable.stream));
             playing.replace(Some(playable));
         }

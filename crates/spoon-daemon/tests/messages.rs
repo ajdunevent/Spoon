@@ -3,7 +3,7 @@
 mod common;
 
 use std::io::Read;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::*;
 use futures_util::StreamExt;
@@ -108,6 +108,21 @@ async fn an_encrypted_conversation() {
     })
     .await;
     assert_eq!(reactions(&liked), [("🥄".to_owned(), 1, false)]);
+    // Which counts, on every device.
+    let rooms = ann.rooms(&ann_path).await;
+    rooms.count_emoji("👀").await.unwrap();
+    rooms.count_emoji("👀").await.unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    while rooms.list_used_emoji().await.unwrap() != ["👀", "🥄"] {
+        assert!(Instant::now() < end, "the emoji weren't counted");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    // Pictures, too, but where no other app sees them.
+    rooms.count_emoji("mxc://localhost/cat").await.unwrap();
+    while rooms.list_used_emoji().await.unwrap() != ["👀", "mxc://localhost/cat", "🥄"] {
+        assert!(Instant::now() < end, "the picture wasn't counted");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     let who = liked["reacted"].try_clone().unwrap();
     let who: Vec<Vec<String>> = who.try_into().unwrap();
     assert_eq!(who.len(), 1);
@@ -2133,6 +2148,10 @@ async fn own_emoji() {
     zoo.send_sticker(&cat, "").await.unwrap();
     wait_message(&zoo, "", |i| {
         i.contains_key("type") && text(i, "type") == "sticker"
+    })
+    .await;
+    wait_for("the sticker to be counted", || async {
+        (rooms.list_used_stickers().await.unwrap() == [&*cat]).then_some(())
     })
     .await;
     assert!(zoo.send_sticker("mxc://localhost/none", "").await.is_err());

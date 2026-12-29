@@ -28,6 +28,7 @@ use crate::typing::{Later, Typers};
 use crate::util::{
     self, HIDE_INVITE_PICTURES, flag, load_avatar, number, room_picture, spinner, text,
 };
+use crate::viewer::Shown;
 use crate::{call, details, dialogs, explore, verify};
 
 /// How long a connection problem lasts before the banner shows it.
@@ -55,6 +56,11 @@ pub struct Account {
     pub listed: Cell<bool>,
     /// Called when emoji or stickers change, while a page shows them.
     pub emoji_shown: RefCell<Option<Box<dyn Fn()>>>,
+    /// The most used first, and whether those that are pictures are offered to
+    /// react with.
+    pub used_emoji: RefCell<Vec<String>>,
+    pub used_stickers: RefCell<Vec<String>>,
+    pub picture_reactions: Cell<bool>,
 }
 
 /// One row in the list: picture, name, when, the newest message and the
@@ -189,6 +195,8 @@ pub struct Window {
     banner_waiting: Cell<bool>,
     /// What fills the window: the chats, and at times something over them.
     pub pages: adw::NavigationView,
+    /// Pictures and videos have a window of their own.
+    pub viewer: RefCell<Option<Rc<Shown>>>,
     toasts: adw::ToastOverlay,
     entries: RefCell<HashMap<String, Entry>>,
     pub accounts: RefCell<Vec<Rc<Account>>>,
@@ -212,6 +220,8 @@ pub struct Window {
     pub link_previews: RefCell<String>,
     /// What's written is Markdown.
     pub markdown: Cell<bool>,
+    /// Enter starts a new line rather than sending.
+    pub enter_new_line: Cell<bool>,
     /// Joined spaces, by `key`.
     spaces: RefCell<HashMap<String, (Rc<Account>, Dict)>>,
     /// The one whose chats show, or "" for all.
@@ -244,6 +254,25 @@ pub struct Window {
 }
 
 /// What changed about an account.
+fn load_used_emoji(account: &Rc<Account>) {
+    let account = account.clone();
+    glib::spawn_future_local(async move {
+        let rooms = account.rooms.clone();
+        let got = async move {
+            zbus::Result::Ok((
+                rooms.list_used_emoji().await?,
+                rooms.list_used_stickers().await?,
+                rooms.get_emoji_reactions().await?,
+            ))
+        };
+        if let Ok((emoji, stickers, pictures)) = run(got).await {
+            account.used_emoji.replace(emoji);
+            account.used_stickers.replace(stickers);
+            account.picture_reactions.set(pictures);
+        }
+    });
+}
+
 enum Event {
     State(String),
     Error(String),
@@ -253,6 +282,7 @@ enum Event {
     Rooms(Vec<Dict>, Vec<String>),
     Typing(String, Vec<String>),
     Emoji,
+    UsedEmoji,
 }
 
 impl Window {
@@ -504,6 +534,7 @@ impl Window {
             banner_waiting: Cell::new(false),
             pages,
             toasts,
+            viewer: RefCell::default(),
             entries: RefCell::default(),
             accounts: RefCell::default(),
             open: RefCell::default(),
@@ -516,6 +547,7 @@ impl Window {
             hide_images_in_public: Cell::new(false),
             link_previews: RefCell::default(),
             markdown: Cell::new(true),
+            enter_new_line: Cell::new(false),
             loaded: Cell::new(false),
             placeholder,
             spaces: RefCell::default(),
@@ -829,6 +861,12 @@ impl Window {
     }
 
     pub fn toast(&self, text: &str) {
+        if let Some(shown) = &*self.viewer.borrow()
+            && shown.window.is_active()
+        {
+            shown.toasts.add_toast(adw::Toast::new(text));
+            return;
+        }
         let toast = adw::Toast::new(text);
         // On top of a dialog if there is one, not behind it.
         let dialog = self.window.visible_dialog();
@@ -841,6 +879,16 @@ impl Window {
             overlay.add_toast(toast);
         } else {
             self.toasts.add_toast(toast);
+        }
+    }
+
+    /// The window that the user is in, and where it says something.
+    pub fn here(&self) -> (gtk::Window, adw::ToastOverlay) {
+        match &*self.viewer.borrow() {
+            Some(shown) if shown.window.is_active() => {
+                (shown.window.clone().upcast(), shown.toasts.clone())
+            }
+            _ => (self.window.clone().upcast(), self.toasts.clone()),
         }
     }
 
@@ -911,9 +959,10 @@ impl Window {
                 daemon.mark_style().await?,
                 daemon.compress_photos().await?,
                 daemon.markdown().await?,
+                daemon.enter_new_line().await?,
             ))
         });
-        let (all, public, invites, links, style, compress, markdown) =
+        let (all, public, invites, links, style, compress, markdown, new_line) =
             hide.await.unwrap_or_default();
         self.hide_images.set(all);
         self.hide_images_in_public.set(public);
@@ -922,6 +971,7 @@ impl Window {
         self.badges.set(style == "badge");
         self.compress.set(compress);
         self.markdown.set(markdown);
+        self.enter_new_line.set(new_line);
         for path in paths {
             self.add_account(path).await;
         }
@@ -1063,6 +1113,9 @@ impl Window {
             icon: RefCell::new(known.5.1),
             listed: Cell::new(known.5.2),
             emoji_shown: RefCell::default(),
+            used_emoji: RefCell::default(),
+            used_stickers: RefCell::default(),
+            picture_reactions: Cell::default(),
         });
         self.accounts.borrow_mut().push(account.clone());
         self.show_spaces();
@@ -1084,6 +1137,7 @@ impl Window {
             }
             let changed = rooms.receive_rooms_changed().await.ok()?;
             let emoji = rooms.receive_emoji_changed().await.ok()?;
+            let used = rooms.receive_used_emoji_changed().await.ok()?;
             let typing = rooms.receive_typing_changed().await.ok()?;
             Some(futures_util::stream::select_all([
                 follow!(proxy.receive_state_changed().await, Event::State),
@@ -1107,6 +1161,7 @@ impl Window {
                     })
                     .boxed(),
                 emoji.map(|_| Event::Emoji).boxed(),
+                used.map(|_| Event::UsedEmoji).boxed(),
             ]))
         });
         let rooms = account.rooms.clone();
@@ -1115,6 +1170,7 @@ impl Window {
                 self.set_room(&account, room);
             }
         }
+        load_used_emoji(&account);
         let weak = Rc::downgrade(self);
         let listener = account.clone();
         glib::spawn_future_local(async move {
@@ -1167,6 +1223,10 @@ impl Window {
                     shown();
                 }
                 self.refresh_emoji(account);
+                return;
+            }
+            Event::UsedEmoji => {
+                load_used_emoji(account);
                 return;
             }
             Event::Rooms(changed, removed) => {

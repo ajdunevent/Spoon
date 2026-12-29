@@ -2,6 +2,7 @@
 //! double-click to zoom, and drag to move about.
 
 use std::cell::{Cell, RefCell};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::path::Path;
 use std::rc::{Rc, Weak};
 
@@ -201,8 +202,67 @@ impl Viewer {
     }
 }
 
-/// Shows something to look at over the window: as a dialog where there's room
-/// for one, and otherwise as a page that fills it, which a dialog never does.
+/// The window for what's looked at, where there's room for one.
+pub struct Shown {
+    pub window: adw::Window,
+    pub toasts: adw::ToastOverlay,
+    closed: RefCell<Option<Box<dyn Fn()>>>,
+}
+
+impl Shown {
+    fn new(window: &Rc<Window>) -> Rc<Self> {
+        let toasts = adw::ToastOverlay::new();
+        let own = adw::Window::builder()
+            .default_width(1000)
+            .default_height(800)
+            .width_request(360)
+            .height_request(294)
+            .content(&toasts)
+            .css_classes(["viewer"])
+            .build();
+        own.set_application(window.window.application().as_ref());
+        let keys = gtk::ShortcutController::new();
+        keys.set_scope(gtk::ShortcutScope::Global);
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("Escape"),
+            Some(gtk::NamedAction::new("window.close")),
+        ));
+        own.add_controller(keys);
+        // It isn't there without the other.
+        let weak = own.downgrade();
+        window.window.connect_destroy(move |_| {
+            if let Some(own) = weak.upgrade() {
+                own.destroy();
+            }
+        });
+        let this = Rc::new(Self {
+            window: own.clone(),
+            toasts,
+            closed: RefCell::default(),
+        });
+        let (weak, shown) = (Rc::downgrade(window), Rc::downgrade(&this));
+        own.connect_destroy(move |_| {
+            if let Some(shown) = shown.upgrade() {
+                shown.clear();
+            }
+            if let Some(window) = weak.upgrade() {
+                window.viewer.take();
+            }
+        });
+        this
+    }
+
+    /// What was shown stops, and goes.
+    fn clear(&self) {
+        if let Some(closed) = self.closed.take() {
+            closed();
+        }
+        self.toasts.set_child(gtk::Widget::NONE);
+    }
+}
+
+/// Shows something to look at: in a window of its own, always the same one, or
+/// on a phone as a page that fills the one there is.
 pub fn present(
     window: &Rc<Window>,
     title: &str,
@@ -214,44 +274,104 @@ pub fn present(
     let header = adw::HeaderBar::new();
     view.add_top_bar(&header);
     view.set_content(Some(content));
-    let narrow = window.is_narrow();
-    if narrow {
-        // Its own, as the usual one goes while a swipe doesn't lead back.
-        header.set_show_back_button(false);
-        let back = gtk::Button::builder()
-            .icon_name("go-previous-symbolic")
-            .tooltip_text(gettext("Back"))
-            .build();
-        let pages = window.pages.downgrade();
-        back.connect_clicked(move |_| {
-            if let Some(pages) = pages.upgrade() {
-                pages.pop();
-            }
-        });
-        header.pack_start(&back);
+    if !window.is_narrow() {
+        for button in buttons {
+            header.pack_start(*button);
+        }
+        let shown = window.viewer.borrow().clone();
+        let shown = shown.unwrap_or_else(|| Shown::new(window));
+        window.viewer.replace(Some(shown.clone()));
+        shown.clear();
+        shown.window.set_title(Some(title));
+        shown.toasts.set_child(Some(&view));
+        shown.closed.replace(Some(Box::new(closed)));
+        shown.window.present();
+        return;
     }
+    // Its own, as the usual one goes while a swipe doesn't lead back.
+    header.set_show_back_button(false);
+    let back = gtk::Button::builder()
+        .icon_name("go-previous-symbolic")
+        .tooltip_text(gettext("Back"))
+        .build();
+    let pages = window.pages.downgrade();
+    back.connect_clicked(move |_| {
+        if let Some(pages) = pages.upgrade() {
+            pages.pop();
+        }
+    });
+    header.pack_start(&back);
     for button in buttons {
         header.pack_start(*button);
     }
-    if narrow {
-        let page = adw::NavigationPage::builder()
-            .title(title)
-            .child(&view)
-            .css_classes(["viewer"])
-            .build();
-        page.connect_hidden(move |_| closed());
-        window.pages.push(&page);
-        return;
-    }
-    let dialog = adw::Dialog::builder()
+    let page = adw::NavigationPage::builder()
         .title(title)
-        .content_width(1000)
-        .content_height(800)
         .child(&view)
         .css_classes(["viewer"])
         .build();
-    dialog.connect_closed(move |_| closed());
-    dialog.present(Some(&window.window));
+    page.connect_hidden(move |_| closed());
+    window.pages.push(&page);
+}
+
+/// Asks where to save something, and does.
+pub async fn save(window: Rc<Window>, name: String, bytes: impl Future<Output = Option<Vec<u8>>>) {
+    let (over, toasts) = window.here();
+    // Whatever the sender called it, only a name: no folders.
+    let name = name.replace(['/', '\0'], "_");
+    let dialog = gtk::FileDialog::builder().initial_name(&name).build();
+    let Ok(file) = dialog.save_future(Some(&over)).await else {
+        return;
+    };
+    let toast = |text: &str| toasts.add_toast(adw::Toast::new(text));
+    toast(&gettext("Downloading…"));
+    let Some(bytes) = bytes.await else { return };
+    let saved = file.replace_contents_future(
+        bytes,
+        None,
+        false,
+        gio::FileCreateFlags::REPLACE_DESTINATION,
+    );
+    match saved.await {
+        Ok(_) => toast(&gettext("Saved")),
+        Err((_, e)) => toast(e.message()),
+    }
+}
+
+/// The button for that. What to save may come later: until then it's off. It
+/// works on its own, as the chat may be another one by then.
+pub fn save_button(window: &Rc<Window>, name: &str, file: &Fetched) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .icon_name("floppy-symbolic")
+        .tooltip_text(gettext("Save As…"))
+        .sensitive(false)
+        .build();
+    let (weak, name, file) = (Rc::downgrade(window), name.to_owned(), file.clone());
+    button.connect_clicked(move |_| {
+        if let (Some(window), Some(path)) = (weak.upgrade(), file.path()) {
+            let bytes = async move {
+                let read = gio::spawn_blocking(move || std::fs::read(path)).await;
+                read.ok()?.ok()
+            };
+            glib::spawn_future_local(save(window, name.clone(), bytes));
+        }
+    });
+    button
+}
+
+/// A file from the daemon, once it's there.
+#[derive(Clone, Default)]
+pub struct Fetched(Rc<RefCell<Option<OwnedFd>>>);
+
+impl Fetched {
+    pub fn set(&self, file: &impl AsFd) {
+        self.0.replace(file.as_fd().try_clone_to_owned().ok());
+    }
+
+    /// For as long as this is kept.
+    fn path(&self) -> Option<String> {
+        let file = self.0.borrow();
+        Some(format!("/proc/self/fd/{}", file.as_ref()?.as_raw_fd()))
+    }
 }
 
 /// Shows a file that isn't sent yet.

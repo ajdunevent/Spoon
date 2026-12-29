@@ -42,6 +42,8 @@ pub struct Values {
     pub compress_photos: bool,
     /// What's written is Markdown.
     pub markdown: bool,
+    /// Enter starts a new line rather than sending.
+    pub enter_new_line: bool,
     /// Show others' pictures only once they're clicked.
     pub hide_images: bool,
     /// The same, but only in rooms that anyone can join.
@@ -85,6 +87,7 @@ impl Default for Values {
             clean_photos: true,
             compress_photos: true,
             markdown: true,
+            enter_new_line: false,
             hide_images: false,
             hide_images_in_public: false,
             hide_invite_pictures: false,

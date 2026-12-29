@@ -56,6 +56,20 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.4" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Swiping over messages scrolls the chat instead of selecting text</li>
+          <li>On a computer, pictures and videos open in their own window</li>
+          <li>The emoji you use most are in a second row when you react, including custom ones the room has</li>
+          <li>The emoji and stickers you use most are at the top of the selector</li>
+          <li>The emoji selector opens, closes, and resizes smoothly, and closes when you send the message</li>
+          <li>The Enter key can start a new line instead of sending, and the “+” menu has New Line for phones</li>
+          <li>The button for the newest messages is larger</li>
+          <li>The pictures of who has read a message keep clear of the scrollbar</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-12-28">
       <description>
         <ul>

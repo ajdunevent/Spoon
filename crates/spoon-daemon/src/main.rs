@@ -32,6 +32,7 @@ mod search;
 mod secrets;
 mod settings;
 mod update;
+mod used;
 mod wake;
 
 use std::os::unix::fs::DirBuilderExt;

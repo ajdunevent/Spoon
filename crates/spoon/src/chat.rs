@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use adw::{gdk, gio, glib, gtk};
 use futures_util::StreamExt;
-use spoon_dbus::{DaemonProxy, Dict, Pack, Part, RoomProxy, Splice};
+use spoon_dbus::{DaemonProxy, Dict, LIKED, Pack, Part, QUICK, RoomProxy, Splice};
 
 use crate::attach::{self, Files, Strip};
 use crate::beside::beside;
@@ -23,7 +23,8 @@ use crate::find::Finder;
 use crate::format;
 use crate::history::{History, content_width};
 use crate::i18n::{fill, gettext, ngettext};
-use crate::panel::{Panel, Pick};
+use crate::pan;
+use crate::panel::{Liked, Panel, Pick};
 use crate::parts;
 use crate::people::{self, Person};
 use crate::player::Playable;
@@ -65,6 +66,10 @@ const TO_NEWEST_COUNT_EDGE: i32 = 4;
 /// Puts the count at the button's lower right, beside its icon, as in Piopio.
 /// It grows to the right, and where that's off the edge, the button makes way.
 fn place_count(count: &gtk::Label, button: &gtk::Button) {
+    if !count.is_visible() {
+        button.set_margin_end(TO_NEWEST_EDGE);
+        return;
+    }
     // What they ask for includes their margins.
     let width = |w: &gtk::Widget| {
         w.measure(gtk::Orientation::Horizontal, -1).1 - w.margin_start() - w.margin_end()
@@ -349,6 +354,7 @@ impl Chat {
             .vexpand(true)
             .child(&history)
             .build();
+        pan::steady(&scroller, gtk::Orientation::Vertical);
         // Over the messages, not among them, where it would move them.
         let top_spinner = spinner();
         top_spinner.set_halign(gtk::Align::Center);
@@ -370,7 +376,7 @@ impl Chat {
         let to_newest = gtk::Button::builder()
             .icon_name("go-bottom-symbolic")
             .tooltip_text(gettext("Newest Messages"))
-            .css_classes(["circular", "osd"])
+            .css_classes(["circular", "osd", "to-newest"])
             .halign(gtk::Align::End)
             .valign(gtk::Align::End)
             .margin_bottom(TO_NEWEST_MARGIN)
@@ -398,7 +404,7 @@ impl Chat {
 
         let composer = Composer::new();
         let attach_menu = gio::Menu::new();
-        fill_attach_menu(&attach_menu, false, false, window.markdown.get());
+        fill_attach_menu(&attach_menu, (false, false, true, true));
         let attach = gtk::MenuButton::builder()
             .icon_name("list-add-symbolic")
             .direction(gtk::ArrowType::Up)
@@ -512,8 +518,7 @@ impl Chat {
             .build();
         let bars = crate::call::Bars::new();
         content.append(&bars.widget);
-        content.append(&stack);
-        let panel = Panel::new(&account.proxy);
+        let panel = Panel::new(&account.proxy, &stack);
         content.append(&panel.widget);
         content.append(&composer_bar);
         content.append(&replaced_bar);
@@ -735,6 +740,11 @@ impl Chat {
                 this.format(kind, menu)
             });
         }
+        let menu = attach.downgrade();
+        share!("new-line", |this| {
+            this.composer.insert("\n");
+            this.write_on(menu.upgrade().and_then(|b| b.popover()));
+        });
         share!("photo", |this| this.capture(Some(capture::Mode::Photo)));
         share!("video", |this| this.capture(Some(capture::Mode::Video)));
         share!("audio", |this| this.capture(None));
@@ -745,19 +755,21 @@ impl Chat {
         // menu opens: a headset may be plugged in meanwhile.
         let (menu, shown) = (
             attach_menu.clone(),
-            Rc::new(Cell::new((false, false, true))),
+            Rc::new(Cell::new((false, false, true, true))),
         );
         let weak = Rc::downgrade(self);
         let check = move || {
             let (menu, shown) = (menu.clone(), shown.clone());
             let window = weak.upgrade().and_then(|this| this.window());
-            let markdown = window.is_some_and(|w| w.markdown.get());
+            let (markdown, sends) = window.map_or((true, true), |w| {
+                (w.markdown.get(), !w.enter_new_line.get())
+            });
             glib::spawn_future_local(async move {
                 let camera = capture::has_camera().await;
                 let microphone = capture::has_microphone().await != Some(false);
-                let now = (camera, microphone, markdown);
+                let now = (camera, microphone, markdown, sends);
                 if shown.replace(now) != now {
-                    fill_attach_menu(&menu, camera, microphone, markdown);
+                    fill_attach_menu(&menu, now);
                 }
             });
         };
@@ -775,8 +787,13 @@ impl Chat {
                 .and_then(|this| this.completer.borrow().clone())
                 .is_some_and(|c| c.key(key))
         };
+        let weak = Rc::downgrade(self);
+        let new_line = move || {
+            let window = weak.upgrade().and_then(|this| this.window());
+            window.is_some_and(|w| w.enter_new_line.get())
+        };
         self.composer
-            .connect_activate(first, on!(|this| this.send()));
+            .connect_activate(first, new_line, on!(|this| this.send()));
         self.complete();
         let f = on!(|this| this.set_mode(Mode::New, ""));
         mode_close.connect_clicked(move |_| f());
@@ -900,11 +917,9 @@ impl Chat {
         self.history.connect_resized(move || {
             let Some(this) = weak.upgrade() else { return };
             let width = content_width(this.history.width());
-            // All of it as wide as the messages.
-            for clamp in [&this.composer_clamp, &this.panel.clamp] {
-                clamp.set_maximum_size(width);
-                clamp.set_tightening_threshold(width);
-            }
+            // As wide as the messages.
+            this.composer_clamp.set_maximum_size(width);
+            this.composer_clamp.set_tightening_threshold(width);
             // Beside it: the sender's picture, the menu button, who has read
             // it, margins.
             let room = (f64::from(this.history.width()) - 194.0).clamp(100.0, PICTURE_WIDTH);
@@ -1015,6 +1030,11 @@ impl Chat {
     /// there.
     fn format(&self, kind: format::Kind, menu: Option<gtk::Popover>) {
         self.composer.format(kind);
+        self.write_on(menu);
+    }
+
+    /// Back to the message box after choosing something in a menu.
+    fn write_on(&self, menu: Option<gtk::Popover>) {
         self.composer.grab_focus();
         // GTK then gives the focus to what was clicked in the menu, though
         // that's closed. Taken back when it does.
@@ -1084,14 +1104,19 @@ impl Chat {
     fn show_panel(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         let packs = self.packs.borrow().clone();
+        self.tell_used();
         self.panel.open(packs, true, true, move |pick| {
             let Some(this) = weak.upgrade() else { return };
             match pick {
-                Pick::Emoji(emoji) => this.composer.insert(emoji),
+                Pick::Emoji(emoji) => {
+                    this.composer.insert(emoji);
+                    this.count_emoji(emoji.to_owned());
+                }
                 Pick::Picture(name, uri) => {
                     let shown = format!(":{name}:");
                     this.composer.insert_word(&shown);
                     this.stands_for(&shown, &uri);
+                    this.count_emoji(uri);
                 }
                 Pick::Sticker(uri) => {
                     this.panel.close();
@@ -1099,6 +1124,17 @@ impl Chat {
                 }
             }
         });
+    }
+
+    fn tell_used(&self) {
+        let emoji = self.account.used_emoji.borrow().clone();
+        let stickers = self.account.used_stickers.borrow().clone();
+        self.panel.set_used(emoji, stickers);
+    }
+
+    fn count_emoji(&self, emoji: String) {
+        let rooms = self.account.rooms.clone();
+        glib::spawn_future_local(run(async move { rooms.count_emoji(&emoji).await }));
     }
 
     fn send_sticker(self: &Rc<Self>, uri: String) {
@@ -2441,7 +2477,9 @@ impl Chat {
         row.add_css_class(side);
         row.set_hexpand(true);
         let line = beside(&row, 4, gtk::Align::Start, true);
-        line.append(&self.readers(m));
+        let readers = self.readers(m);
+        readers.add_css_class("readers-place");
+        line.append(&readers);
         let row = line;
         if !grouped {
             row.set_margin_top(6);
@@ -2503,6 +2541,7 @@ impl Chat {
             "text" if few => label.add_css_class("emoji-only"),
             _ => {}
         }
+        pan::tidy(&label);
         let (weak, shown) = (Rc::downgrade(self), markup.clone());
         label.connect_activate_link(move |_, uri| {
             let taken = weak.upgrade().is_some_and(|this| {
@@ -2928,12 +2967,7 @@ impl Chat {
         let (Some(window), Some(proxy)) = (self.window(), self.proxy()) else {
             return;
         };
-        let (weak, i, n) = (Rc::downgrade(self), id.to_owned(), name.to_owned());
-        let start = player::show_video(&window, name, move || {
-            if let Some(this) = weak.upgrade() {
-                this.save_file(&i, &n);
-            }
-        });
+        let start = player::show_video(&window, name);
         let id = id.to_owned();
         glib::spawn_future_local(async move {
             let fetched = window.try_call(async move { proxy.get_media(&id, false).await });
@@ -2977,10 +3011,8 @@ impl Chat {
             return;
         };
         let viewer = Viewer::new();
-        let save = gtk::Button::builder()
-            .icon_name("floppy-symbolic")
-            .tooltip_text(gettext("Save As…"))
-            .build();
+        let file = viewer::Fetched::default();
+        let save = viewer::save_button(&window, name, &file);
         let copy = gtk::Button::builder()
             .icon_name("edit-copy-symbolic")
             .tooltip_text(gettext("Copy Image"))
@@ -2996,16 +3028,14 @@ impl Chat {
         viewer::present(&window, name, &[&save, &copy], &content, move || {
             keep.take();
         });
-        let (weak, i, n) = (Rc::downgrade(self), id.to_owned(), name.to_owned());
-        save.connect_clicked(move |_| {
-            if let Some(this) = weak.upgrade() {
-                this.save_file(&i, &n);
-            }
-        });
-        let (weak, i) = (Rc::downgrade(self), id.to_owned());
-        copy.connect_clicked(move |_| {
-            if let Some(this) = weak.upgrade() {
-                this.copy_image(&i);
+        copy.set_sensitive(false);
+        let (weak, v) = (Rc::downgrade(&window), Rc::downgrade(&viewer));
+        copy.connect_clicked(move |button| {
+            let picture = v.upgrade().and_then(|v| v.picture.paintable());
+            let picture = picture.and_downcast::<gdk::Texture>();
+            if let (Some(window), Some(picture)) = (weak.upgrade(), picture) {
+                button.clipboard().set_texture(&picture);
+                window.toast(&gettext("Image copied"));
             }
         });
         let id = id.to_owned();
@@ -3014,10 +3044,14 @@ impl Chat {
             let fetched = window.try_call(async move { proxy.get_media(&id, false).await });
             let fetched = fetched.await;
             waiting.set_visible(false);
-            let Some(bytes) = fetched.and_then(|fd| util::read(fd).ok()) else {
+            let Some(fetched) = fetched else { return };
+            file.set(&fetched);
+            save.set_sensitive(true);
+            let Ok(bytes) = util::read(fetched) else {
                 return;
             };
             Viewer::show(viewer, bytes).await;
+            copy.set_sensitive(true);
         });
     }
 
@@ -3125,30 +3159,13 @@ impl Chat {
         let (Some(window), Some(proxy)) = (self.window(), self.proxy()) else {
             return;
         };
-        // Whatever the sender called it, only a name: no folders.
-        let name = name.replace(['/', '\0'], "_");
         let id = id.to_owned();
-        glib::spawn_future_local(async move {
-            let dialog = gtk::FileDialog::builder().initial_name(&name).build();
-            let Ok(file) = dialog.save_future(Some(&window.window)).await else {
-                return;
-            };
-            window.toast(&gettext("Downloading…"));
-            let fetched = window.try_call(async move { proxy.get_media(&id, false).await });
-            let Some(bytes) = fetched.await.and_then(|fd| util::read(fd).ok()) else {
-                return;
-            };
-            let saved = file.replace_contents_future(
-                bytes,
-                None,
-                false,
-                gio::FileCreateFlags::REPLACE_DESTINATION,
-            );
-            match saved.await {
-                Ok(_) => window.toast(&gettext("Saved")),
-                Err((_, e)) => window.toast(e.message()),
-            }
-        });
+        let w = window.clone();
+        let bytes = async move {
+            let fetched = w.try_call(async move { proxy.get_media(&id, false).await });
+            fetched.await.and_then(|fd| util::read(fd).ok())
+        };
+        glib::spawn_future_local(viewer::save(window, name.to_owned(), bytes));
     }
 
     // ----- What can be done with a message -----
@@ -3170,23 +3187,37 @@ impl Chat {
         // Nothing can be changed any more after being removed.
         let inside = !self.removed_bar.is_visible();
         if inside && sent && readable {
-            let line = gtk::Box::builder().homogeneous(true).build();
-            for emoji in ["👍", "❤️", "😂", "😮", "😢", "🎉"] {
-                let button = gtk::Button::builder()
-                    .label(emoji)
-                    .css_classes(["flat"])
-                    .build();
+            let line = || gtk::Box::builder().homogeneous(true).build();
+            let quick = |one: &Liked| {
+                let button = gtk::Button::new();
+                let emoji = match one {
+                    Liked::Emoji(emoji) => {
+                        button.set_label(emoji);
+                        (*emoji).to_owned()
+                    }
+                    Liked::Picture(name, uri) => {
+                        let image = gtk::Image::builder().pixel_size(22).build();
+                        button.set_child(Some(&image));
+                        button.set_tooltip_text(Some(&format!(":{name}:")));
+                        load_picture(&self.account.proxy, uri, move |p| {
+                            image.set_paintable(p.as_ref());
+                        });
+                        uri.clone()
+                    }
+                };
+                // Only that, or they'd have wide margins, as those with words.
+                button.set_css_classes(&["flat"]);
                 let (weak, id, p) = (Rc::downgrade(self), id.to_owned(), popover.downgrade());
                 button.connect_clicked(move |_| {
                     if let Some(p) = p.upgrade() {
                         p.popdown();
                     }
                     if let Some(this) = weak.upgrade() {
-                        this.react(&id, emoji);
+                        this.react(&id, &emoji);
                     }
                 });
-                line.append(&button);
-            }
+                button
+            };
             let more = gtk::Button::builder()
                 .icon_name("list-add-symbolic")
                 .tooltip_text(gettext("More Emoji"))
@@ -3201,8 +3232,34 @@ impl Chat {
                     this.choose_reaction(&id);
                 }
             });
-            line.append(&more);
-            content.append(&line);
+            let first = line();
+            for emoji in QUICK {
+                first.append(&quick(&Liked::Emoji(emoji)));
+            }
+            content.append(&first);
+            // Below, those the user likes, and at its end all others.
+            let packs = self.packs.borrow();
+            let packs: &[Pack] = match self.account.picture_reactions.get() {
+                true => &packs,
+                false => &[],
+            };
+            let used = self.panel.known(&self.account.used_emoji.borrow(), packs);
+            let used = used.into_iter();
+            let used = used.filter(|l| !QUICK.iter().any(|q| *l == Liked::Emoji(q)));
+            let used: Vec<_> = used.take(LIKED).collect();
+            if used.is_empty() {
+                first.append(&more);
+            } else {
+                let second = line();
+                for one in &used {
+                    second.append(&quick(one));
+                }
+                for _ in used.len()..LIKED {
+                    second.append(&gtk::Box::builder().build());
+                }
+                second.append(&more);
+                content.append(&second);
+            }
         }
         // Each has a word: a finger can't hover to find out what it is.
         let grid = gtk::Grid::builder()
@@ -3778,6 +3835,7 @@ impl Chat {
             let Some(this) = weak.upgrade() else { return };
             let packs = this.packs.borrow().clone();
             let pictures = pictures.unwrap_or_default();
+            this.tell_used();
             this.panel.open(packs, pictures, false, move |pick| {
                 let Some(this) = weak.upgrade() else { return };
                 this.panel.close();
@@ -4179,6 +4237,10 @@ impl Chat {
     /// On a phone the message box grows less before it scrolls.
     pub fn set_narrow(&self, narrow: bool) {
         self.composer.set_narrow(narrow);
+        match narrow {
+            true => self.history.add_css_class("narrow"),
+            false => self.history.remove_css_class("narrow"),
+        }
     }
 
     fn send(self: &Rc<Self>) {
@@ -4193,6 +4255,9 @@ impl Chat {
             return;
         }
         self.composer.set_text("");
+        if self.panel.is_for_writing() {
+            self.panel.close();
+        }
         self.mode.replace(Mode::New);
         self.mode_bar.set_reveal_child(false);
         if !editing {
@@ -4798,14 +4863,20 @@ impl Chat {
 }
 
 /// Where a message is in the list, by its ID.
-/// What the message box's plus offers: a file, or something made now.
-fn fill_attach_menu(menu: &gio::Menu, camera: bool, microphone: bool, markdown: bool) {
+/// What the message box's plus offers: a file, or something made now. Whether
+/// there's a camera and a microphone, and if it's Markdown and Enter sends.
+fn fill_attach_menu(
+    menu: &gio::Menu,
+    (camera, microphone, markdown, sends): (bool, bool, bool, bool),
+) {
     menu.remove_all();
     let all = [
         (true, gettext("Choose _File…"), "attach.file"),
         (true, gettext("_Emoji and Stickers…"), "attach.emoji"),
         (markdown, gettext("Add _Link…"), "attach.link"),
         (markdown, gettext("Fo_rmatting"), ""),
+        // For keyboards on the screen, which have no Shift+Enter.
+        (sends, gettext("_New Line"), "attach.new-line"),
         (camera, gettext("Take _Photo…"), "attach.photo"),
         (camera, gettext("Record _Video…"), "attach.video"),
         (microphone, gettext("Record _Audio…"), "attach.audio"),

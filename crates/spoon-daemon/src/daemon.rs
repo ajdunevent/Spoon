@@ -428,6 +428,16 @@ impl Daemon {
     }
 
     #[zbus(property)]
+    fn enter_new_line(&self) -> bool {
+        self.settings.get().enter_new_line
+    }
+
+    #[zbus(property)]
+    fn set_enter_new_line(&mut self, on: bool) {
+        self.settings.change(|v| v.enter_new_line = on);
+    }
+
+    #[zbus(property)]
     fn compress_photos(&self) -> bool {
         self.settings.get().compress_photos
     }

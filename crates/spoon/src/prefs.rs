@@ -30,6 +30,7 @@ pub fn show(window: &Rc<Window>) {
                         daemon.hide_content().await?,
                         daemon.hide_images_in_public().await?,
                         daemon.markdown().await?,
+                        daemon.enter_new_line().await?,
                     ],
                     [
                         daemon.send_typing().await?,
@@ -48,14 +49,14 @@ pub fn show(window: &Rc<Window>) {
 }
 
 /// In the background, at login, newest first; hide images, warn on quitting,
-/// hide what notifications say, hide images in public rooms, Markdown; and the four for
-/// privacy.
-type Values = (bool, bool, bool, [bool; 5], [bool; 4]);
+/// hide what notifications say, hide images in public rooms, Markdown, new
+/// lines with Enter; and the four for privacy.
+type Values = (bool, bool, bool, [bool; 6], [bool; 4]);
 
 fn build(
     window: &Rc<Window>,
     daemon: DaemonProxy<'static>,
-    (run_bg, login, newest, [hide, warn, discreet, hide_public, markdown], privacy): Values,
+    (run_bg, login, newest, [hide, warn, discreet, hide_public, markdown, new_line], privacy): Values,
 ) {
     let dialog = adw::PreferencesDialog::builder()
         .title(gettext("Preferences"))
@@ -163,6 +164,24 @@ fn build(
         });
     });
     conversations.add(&links);
+    let choices = [gettext("Send"), gettext("New Line")];
+    let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+    let enter = adw::ComboRow::builder()
+        .title(gettext("Enter Key"))
+        .model(&gtk::StringList::new(&choices))
+        .selected(u32::from(new_line))
+        .build();
+    let (w, d) = (window.clone(), daemon.clone());
+    enter.connect_selected_notify(move |row| {
+        let on = row.selected() == 1;
+        w.enter_new_line.set(on);
+        let (w, d) = (w.clone(), d.clone());
+        glib::spawn_future_local(async move {
+            w.try_call(async move { d.set_enter_new_line(on).await })
+                .await;
+        });
+    });
+    conversations.add(&enter);
     let w = Rc::downgrade(window);
     let d = daemon.clone();
     conversations.add(&switch(

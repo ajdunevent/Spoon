@@ -121,7 +121,7 @@ impl HeaderTitle {
 }
 
 /// The box to write in: grows with what's written (up to a few lines, then
-/// scrolls), Enter sends and Shift+Enter starts a new line.
+/// scrolls), Enter sends, or only with Ctrl, and Shift+Enter starts a new line.
 #[derive(Clone)]
 pub struct Composer {
     pub widget: gtk::Widget,
@@ -332,11 +332,12 @@ impl Composer {
         self.view.buffer().connect_changed(move |_| f(&this.text()));
     }
 
-    /// Enter (without Shift) sends. `first` sees the keys before that, and may
-    /// keep them.
+    /// Enter (without Shift) sends, or only with Ctrl if `new_line`. `first`
+    /// sees the keys before that, and may keep them.
     pub fn connect_activate(
         &self,
         first: impl Fn(gdk::Key) -> bool + 'static,
+        new_line: impl Fn() -> bool + 'static,
         f: impl Fn() + 'static,
     ) {
         // While an input method is putting a word together, Enter is its own.
@@ -357,7 +358,9 @@ impl Composer {
                 return glib::Propagation::Stop;
             }
             let enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter);
-            if enter && !composing.get() && !state.contains(gdk::ModifierType::SHIFT_MASK) {
+            let sends = !state.contains(gdk::ModifierType::SHIFT_MASK)
+                && (state.contains(gdk::ModifierType::CONTROL_MASK) || !new_line());
+            if enter && !composing.get() && sends {
                 f();
                 return glib::Propagation::Stop;
             }
