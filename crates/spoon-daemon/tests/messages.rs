@@ -150,11 +150,13 @@ async fn an_encrypted_conversation() {
     daemon.set_markdown(true).await.unwrap();
 
     // Typing.
+    let list = ben.rooms(&ben_path).await;
+    let mut signals = list.receive_typing_changed().await.unwrap();
     ours.set_typing(true).await.unwrap();
-    wait_for("Ann to be typing", || async {
-        (theirs.typing().await.unwrap() == ["ann"]).then_some(())
-    })
-    .await;
+    let signal = signals.next().await.unwrap();
+    let args = signal.args().unwrap();
+    assert_eq!(args.room, room_id.as_str());
+    assert_eq!(args.users, ["@ann:localhost"]);
 
     // A file arrives as it was sent, and is never on disk in the clear.
     let content: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
@@ -941,6 +943,8 @@ async fn drafts_photos_and_privacy() {
     .await;
     daemon.set_send_receipts(false).await.unwrap();
     daemon.set_send_typing(false).await.unwrap();
+    let list = ben.rooms(&ben_path).await;
+    let mut typing = list.receive_typing_changed().await.unwrap();
     ours.set_typing(true).await.unwrap();
     ours.mark_read("").await.unwrap();
     // Her own devices know, though.
@@ -958,7 +962,8 @@ async fn drafts_photos_and_privacy() {
             .iter()
             .all(|(who, _)| who != "@dora:localhost")
     );
-    assert!(theirs.typing().await.unwrap().is_empty());
+    let none = timeout(Duration::from_millis(10), typing.next()).await;
+    assert!(none.is_err());
 
     // Though not from those in this conversation.
     ours.set_receipts_choice("on").await.unwrap();
@@ -968,11 +973,8 @@ async fn drafts_photos_and_privacy() {
     assert_eq!(text(&choices, "typing"), "on");
     assert!(ours.set_typing_choice("maybe").await.is_err());
     ours.set_typing(true).await.unwrap();
-    wait_for("her to be seen typing", || async {
-        let who = theirs.typing().await.unwrap();
-        (!who.is_empty()).then_some(())
-    })
-    .await;
+    let seen = typing.next().await.unwrap();
+    assert_eq!(seen.args().unwrap().users, ["@dora:localhost"]);
     ours.set_typing(false).await.unwrap();
     theirs.send("Secret?", "", &[]).await.unwrap();
     wait_message(&ours, "Secret?", |_| true).await;

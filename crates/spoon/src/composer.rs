@@ -162,7 +162,7 @@ impl Composer {
             .input_hints(gtk::InputHints::SPELLCHECK | gtk::InputHints::EMOJI)
             .top_margin(8)
             .bottom_margin(8)
-            .left_margin(6)
+            .left_margin(0)
             .right_margin(6)
             .css_classes(["composer-text"])
             .extra_menu(&spelling.menu_model())
@@ -181,7 +181,7 @@ impl Composer {
             .xalign(0.0)
             .halign(gtk::Align::Start)
             .valign(gtk::Align::Start)
-            .margin_start(7)
+            .margin_start(1)
             .margin_top(8)
             .can_target(false)
             .css_classes(["dim-label"])
@@ -267,6 +267,40 @@ impl Composer {
         let buffer = self.view.buffer();
         buffer.delete_selection(true, true);
         buffer.insert_at_cursor(text);
+    }
+
+    /// What's selected, in characters: from where to where.
+    fn selected(&self) -> (usize, usize) {
+        let buffer = self.view.buffer();
+        let at = |i: &gtk::TextIter| usize::try_from(i.offset()).unwrap_or(0);
+        match buffer.selection_bounds() {
+            Some((from, to)) => (at(&from), at(&to)),
+            None => {
+                let cursor = at(&buffer.iter_at_mark(&buffer.get_insert()));
+                (cursor, cursor)
+            }
+        }
+    }
+
+    pub fn selected_text(&self) -> String {
+        let (from, to) = self.selected();
+        self.text().chars().skip(from).take(to - from).collect()
+    }
+
+    /// Formats what's selected, or makes a place to write in.
+    pub fn format(&self, kind: crate::format::Kind) {
+        let (from, to) = self.selected();
+        let change = crate::format::change(&self.text(), from, to, kind);
+        let buffer = self.view.buffer();
+        let iter = |at: usize| buffer.iter_at_offset(i32::try_from(at).unwrap_or(i32::MAX));
+        // Undone all at once.
+        buffer.begin_user_action();
+        let (mut from, mut to) = (iter(change.part.0), iter(change.part.1));
+        buffer.delete(&mut from, &mut to);
+        buffer.insert(&mut from, &change.text);
+        buffer.end_user_action();
+        buffer.select_range(&iter(change.select.1), &iter(change.select.0));
+        self.view.scroll_mark_onscreen(&buffer.get_insert());
     }
 
     /// What the empty box says.

@@ -379,6 +379,7 @@ pub trait Account {
 /// | `notify` | s | `all`, `mentions`, `mute`, or `default` |
 /// | `preview` | s | The newest message in one line, or "" |
 /// | `preview-sender` | s | Who wrote it; "" when it needs no name |
+/// | `preview-from` | s | Their ID, "" for unknown |
 /// | `time` | t | When, in milliseconds since 1970; 0 for unknown |
 /// | `favourite` | b | |
 /// | `low-priority` | b | |
@@ -572,6 +573,10 @@ pub trait Rooms {
     /// the list.
     #[zbus(signal)]
     fn rooms_changed(&self, changed: Vec<Dict>, removed: Vec<String>) -> zbus::Result<()>;
+
+    /// The others writing in a room now, by ID.
+    #[zbus(signal)]
+    fn typing_changed(&self, room: &str, users: Vec<String>) -> zbus::Result<()>;
 
     /// Version of this interface.
     #[zbus(property)]
@@ -767,10 +772,6 @@ pub trait Room {
     #[zbus(property)]
     fn changed_identities(&self) -> zbus::Result<Vec<(String, String, bool)>>;
     fn accept_identity(&self, user_id: &str) -> zbus::Result<()>;
-
-    /// The names of the others who are writing.
-    #[zbus(property)]
-    fn typing(&self) -> zbus::Result<Vec<String>>;
 
     /// A message's file, or a small picture of it, decrypted.
     fn get_media(&self, id: &str, thumbnail: bool) -> zbus::Result<zbus::zvariant::OwnedFd>;

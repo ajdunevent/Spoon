@@ -636,7 +636,6 @@ pub async fn open(
         loading: Default::default(),
         page,
     });
-    let (typing_guard, typing) = room.subscribe_to_typing_notifications();
     bus.object_server()
         .at(
             &path,
@@ -644,7 +643,6 @@ pub async fn open(
                 client: client.clone(),
                 settings: settings.clone(),
                 shared: shared.clone(),
-                typing: Vec::new(),
                 changed: Vec::new(),
             },
         )
@@ -661,10 +659,6 @@ pub async fn open(
                 shared.changed(None, &timeline, diffs).await;
             }
         });
-    }
-    {
-        let (bus, path, room) = (bus.clone(), path.clone(), room.clone());
-        tasks.spawn(async move { follow_typing(typing, typing_guard, room, bus, path).await });
     }
     {
         let (bus, path) = (bus.clone(), path.clone());
@@ -702,42 +696,6 @@ fn fetch_quotes(timeline: &Arc<Timeline>, items: &[Arc<TimelineItem>]) {
                     tracing::debug!("could not load a quoted message: {e}");
                 }
             });
-        }
-    }
-}
-
-async fn follow_typing<G>(
-    mut typing: tokio::sync::broadcast::Receiver<Vec<OwnedUserId>>,
-    _guard: G,
-    room: Room,
-    bus: zbus::Connection,
-    path: ObjectPath<'static>,
-) {
-    use tokio::sync::broadcast::error::RecvError;
-    loop {
-        let users = match typing.recv().await {
-            Ok(users) => users,
-            Err(RecvError::Lagged(_)) => continue,
-            Err(RecvError::Closed) => return,
-        };
-        let mut names = Vec::new();
-        for user in users {
-            names.push(match room.get_member_no_sync(&user).await {
-                Ok(Some(member)) => member.name().to_owned(),
-                _ => user.localpart().to_owned(),
-            });
-        }
-        let Ok(interface) = bus
-            .object_server()
-            .interface::<_, RoomInterface>(&path)
-            .await
-        else {
-            return;
-        };
-        let mut this = interface.get_mut().await;
-        if this.typing != names {
-            this.typing = names;
-            let _ = this.typing_changed(interface.signal_emitter()).await;
         }
     }
 }
@@ -786,7 +744,6 @@ pub struct RoomInterface {
     client: Client,
     settings: Arc<Settings>,
     shared: Arc<Shared>,
-    typing: Vec<String>,
     /// Whose identity isn't what it was: ID, name, and whether the user had
     /// verified it.
     changed: Vec<(String, String, bool)>,
@@ -1479,11 +1436,6 @@ impl RoomInterface {
             .typing_notice(typing)
             .await
             .map_err(failed)
-    }
-
-    #[zbus(property)]
-    fn typing(&self) -> Vec<String> {
-        self.typing.clone()
     }
 
     async fn get_media(

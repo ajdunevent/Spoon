@@ -8,6 +8,8 @@ use adw::{gdk, glib, gtk};
 use image::AnimationDecoder;
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 
+use crate::util::{SMALL_BUDGET, fits};
+
 /// Larger ones stay still in a conversation: it's a lot to fetch and to do.
 pub const LIMIT: i64 = 15_000_000;
 
@@ -25,6 +27,9 @@ struct Frame {
 
 /// The frames, one after another, as they're asked for.
 fn frames(bytes: &[u8]) -> Option<image::Frames<'_>> {
+    if !fits(bytes, SMALL_BUDGET) {
+        return None;
+    }
     let read = Cursor::new(bytes);
     match image::guess_format(bytes).ok()? {
         image::ImageFormat::Gif => Some(GifDecoder::new(read).ok()?.into_frames()),

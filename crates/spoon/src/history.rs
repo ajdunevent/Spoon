@@ -21,6 +21,8 @@ use adw::{glib, gtk};
 const FULL_WIDTH: i32 = 860;
 /// This close to the end counts as having seen the last message.
 const NEAR: f64 = 80.0;
+/// How long a message takes to come in smoothly, in milliseconds.
+const EASE: u32 = 200;
 
 /// How wide the conversation is in a window with this much room.
 pub fn content_width(room: i32) -> i32 {
@@ -53,6 +55,16 @@ mod imp {
         pub(super) target: RefCell<Option<(gtk::Widget, f64)>>,
         /// Changing the scroll position ourselves.
         pub(super) placing: Cell<bool>,
+        /// Below the last row, without being one: whoever is writing.
+        pub(super) foot: RefCell<Option<gtk::Widget>>,
+        pub(super) foot_tall: Cell<f64>,
+        /// How tall it all was.
+        total: Cell<f64>,
+        /// How much higher it will be than it shows yet.
+        lag: Cell<f64>,
+        /// What's new is to come in smoothly.
+        pub(super) ease: Cell<bool>,
+        easing: RefCell<Option<adw::TimedAnimation>>,
         width: Cell<i32>,
         pub(super) scrolled: Callback,
         pub(super) resized: Callback,
@@ -110,6 +122,9 @@ mod imp {
             self.set_vadjustment(None);
             for row in self.rows.take() {
                 row.widget.unparent();
+            }
+            if let Some(foot) = self.foot.take() {
+                foot.unparent();
             }
         }
     }
@@ -208,6 +223,28 @@ mod imp {
             best.map(|(_, i, bottom)| (i, bottom))
         }
 
+        /// Shows it all where it was, and moves it to where it should be.
+        fn ease_in(&self, by: f64) {
+            self.lag.set(by);
+            let weak = self.obj().downgrade();
+            // Not in the middle of laying out.
+            glib::idle_add_local_once(move || {
+                let Some(this) = weak.upgrade() else { return };
+                let weak = this.downgrade();
+                let move_to = adw::CallbackAnimationTarget::new(move |lag| {
+                    if let Some(this) = weak.upgrade() {
+                        this.imp().lag.set(lag);
+                        this.queue_allocate();
+                    }
+                });
+                let easing = adw::TimedAnimation::new(&this, by, 0.0, EASE, move_to);
+                easing.play();
+                if let Some(old) = this.imp().easing.replace(Some(easing)) {
+                    old.pause();
+                }
+            });
+        }
+
         fn place(&self, width: i32, height: i32) {
             let Some(adj) = self.vadjustment.borrow().clone() else {
                 return;
@@ -242,6 +279,12 @@ mod imp {
                     bottom = total;
                 }
             }
+            let foot = self.foot.borrow();
+            let foot = foot.as_ref().filter(|f| f.is_visible());
+            let foot_tall = foot.map_or(0, |f| f.measure(gtk::Orientation::Vertical, row_width).1);
+            self.foot_tall.set(f64::from(foot_tall));
+            total += f64::from(foot_tall);
+            let more = total - self.total.replace(total);
             let fits = total <= page;
             let start = match anchor {
                 Some((_, was)) if !self.stuck.get() && !fits && target_top.is_none() => {
@@ -266,11 +309,16 @@ mod imp {
                 h.configure(0.0, 0.0, w, w * 0.1, w * 0.9, w);
             }
             self.placing.set(false);
+            let ease = self.ease.take() && (self.stuck.get() || fits);
+            if ease && more != 0.0 && more.abs() < page {
+                self.ease_in(self.lag.get() + more);
+            }
+            let lag = self.lag.get();
 
             // Few messages sit at the bottom, by the box to write in.
             let mut top = start + (page - total).max(0.0);
             for (row, (tall, row_width)) in rows.iter_mut().zip(talls) {
-                let y = top - value;
+                let y = top - value + lag;
                 let tall_f = f64::from(tall);
                 row.placed = Some((top, tall_f));
                 // A little beyond the edges, ready to be scrolled to.
@@ -281,6 +329,11 @@ mod imp {
                     row.widget.size_allocate(&at, -1);
                 }
                 top += tall_f;
+            }
+            if let Some(foot) = foot {
+                let y = (top - value + lag).round() as i32;
+                let at = gtk::gdk::Rectangle::new(left, y, row_width, foot_tall);
+                foot.size_allocate(&at, -1);
             }
         }
     }
@@ -341,6 +394,36 @@ impl History {
             return false;
         }
         self.imp().stuck.get() || adj.upper() - adj.page_size() - adj.value() < NEAR
+    }
+
+    /// At most a third of a screen away from the end: some wheels scroll at a
+    /// touch, which isn't going anywhere.
+    pub fn about_at_end(&self) -> bool {
+        let adj = self.vadj();
+        let left = adj.upper() - adj.page_size() - adj.value();
+        self.near_end() || (self.imp().target.borrow().is_none() && left < adj.page_size() / 3.0)
+    }
+
+    /// Something to show below the last row.
+    pub fn set_foot(&self, foot: &impl IsA<gtk::Widget>) {
+        let foot = foot.clone().upcast();
+        foot.insert_before(self, gtk::Widget::NONE);
+        self.imp().foot.replace(Some(foot));
+    }
+
+    /// What's there, or would be, is on screen for the most part.
+    pub fn sees_foot(&self) -> bool {
+        let adj = self.vadj();
+        let left = adj.upper() - adj.page_size() - adj.value();
+        let stuck = self.imp().stuck.get();
+        self.imp().target.borrow().is_none()
+            && (stuck || left < (self.imp().foot_tall.get() / 2.0).max(16.0))
+    }
+
+    /// The change just made comes in smoothly, if it's at the end.
+    pub fn ease(&self) {
+        self.imp().ease.set(true);
+        self.queue_allocate();
     }
 
     /// How many screens there are above this one.
@@ -452,6 +535,7 @@ mod tests {
             eprintln!("no display; skipping");
             return;
         }
+        crate::panel::test_drawn();
         crate::beside::tests::as_wide_as_there_is_room();
         let history = History::default();
         let scroller = gtk::ScrolledWindow::builder().child(&history).build();
@@ -539,6 +623,34 @@ mod tests {
         settle();
         assert_eq!(y(&more), place);
         assert!(history.pages_below() > 0.0);
+
+        // Something below the last row pushes nothing away further up, and
+        // what takes its place at the end starts from there.
+        let foot = row(40);
+        foot.set_visible(false);
+        history.set_foot(&foot);
+        settle();
+        let place = y(&more);
+        foot.set_visible(true);
+        settle();
+        assert_eq!(y(&more), place);
+        history.set_partial(false);
+        history.scroll_to_end();
+        settle();
+        let end = history.height() as f32;
+        assert_eq!(y(&foot) + 40.0, end);
+        assert!(history.sees_foot());
+        let last = row(60);
+        let at = history.imp().rows.borrow().len();
+        history.splice(at, 0, std::slice::from_ref(&last));
+        foot.set_visible(false);
+        history.ease();
+        let until = Instant::now() + Duration::from_millis(400);
+        while Instant::now() < until {
+            settle();
+        }
+        assert_eq!(y(&last) + 60.0, end);
+        assert_eq!(history.imp().foot_tall.get(), 0.0);
 
         // All the way up there is a first row, at the top.
         for _ in 0..3 {

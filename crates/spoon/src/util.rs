@@ -54,10 +54,31 @@ pub async fn texture(bytes: Vec<u8>) -> Option<gdk::Texture> {
     gio::spawn_blocking(move || decode(&bytes)).await.ok()?
 }
 
+/// The most memory a picture may take: enough for a photo of 128 megapixels.
+const BUDGET: u64 = 512 << 20;
+/// And a small one, or each frame of one that moves.
+pub const SMALL_BUDGET: u64 = 64 << 20;
+
+/// Whether the picture takes no more than `budget`. A tiny file can say it's
+/// enormous, and whoever reads it sets aside as much, so ask this first.
+pub fn fits(bytes: &[u8], budget: u64) -> bool {
+    use image::ImageFormat::{Gif, Jpeg, Png, WebP};
+    let Ok(kind @ (Gif | Jpeg | Png | WebP)) = image::guess_format(bytes) else {
+        // For the helper, which is apart from this and has its own limits.
+        return true;
+    };
+    let reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), kind);
+    let size = reader.into_dimensions();
+    size.is_ok_and(|(w, h)| u64::from(w) * u64::from(h) * 4 <= budget)
+}
+
 /// GTK reads PNG and JPEG itself. For others, in a Flatpak, it needs a helper
 /// that doesn't start everywhere, so those that can be are read here.
 pub fn decode(bytes: &[u8]) -> Option<gdk::Texture> {
     use image::ImageFormat::{Gif, WebP};
+    if !fits(bytes, BUDGET) {
+        return None;
+    }
     let kind = image::guess_format(bytes).ok();
     if matches!(kind, Some(Gif | WebP))
         && let Some(picture) = decode_here(bytes)
@@ -125,8 +146,8 @@ pub fn load_picture(
         })
         .await;
         let picture = match bytes {
-            Some(bytes) => texture(bytes).await,
-            None => None,
+            Some(bytes) if fits(&bytes, SMALL_BUDGET) => texture(bytes).await,
+            _ => None,
         };
         AVATARS.with_borrow_mut(|a| a.insert(uri, picture.clone()));
         show(picture);
@@ -227,6 +248,47 @@ pub fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 mod tests {
     use super::matrix_link;
+
+    #[test]
+    fn pictures_that_say_they_are_enormous() {
+        use image::ImageFormat::{Gif, Jpeg, Png, WebP};
+        for kind in [Gif, Jpeg, Png, WebP] {
+            let mut file = std::io::Cursor::new(Vec::new());
+            let picture = image::RgbaImage::new(16, 16);
+            let picture = image::DynamicImage::from(picture);
+            match kind {
+                Jpeg => picture.to_rgb8().write_to(&mut file, kind).unwrap(),
+                _ => picture.write_to(&mut file, kind).unwrap(),
+            }
+            let mut file = file.into_inner();
+            assert!(super::fits(&file, super::SMALL_BUDGET), "{kind:?}");
+            let n = 16_000_u16;
+            match kind {
+                Gif => {
+                    file[6..8].copy_from_slice(&n.to_le_bytes());
+                    file[8..10].copy_from_slice(&n.to_le_bytes());
+                }
+                Jpeg => {
+                    let at = file.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
+                    file[at + 5..at + 7].copy_from_slice(&n.to_be_bytes());
+                    file[at + 7..at + 9].copy_from_slice(&n.to_be_bytes());
+                }
+                // Its checksum doesn't fit any more, which is no better.
+                Png => {
+                    file[18..20].copy_from_slice(&n.to_be_bytes());
+                    file[22..24].copy_from_slice(&n.to_be_bytes());
+                }
+                _ => {
+                    // Lossless: 14 bits each, less one.
+                    let size = u32::from(n - 1) | u32::from(n - 1) << 14 | 1 << 28;
+                    file[21..25].copy_from_slice(&size.to_le_bytes());
+                }
+            }
+            assert!(!super::fits(&file, super::BUDGET), "{kind:?}");
+            assert!(super::decode(&file).is_none(), "{kind:?}");
+        }
+        assert!(super::fits(b"<svg/>", 0), "others aren't known here");
+    }
 
     #[test]
     fn links_into_matrix() {

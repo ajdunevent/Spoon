@@ -26,6 +26,7 @@ crates/spoon/src/dialogs.rs
 crates/spoon/src/emoji.rs
 crates/spoon/src/explore.rs
 crates/spoon/src/find.rs
+crates/spoon/src/format.rs
 crates/spoon/src/keys.rs
 crates/spoon/src/location.rs
 crates/spoon/src/manage.rs
@@ -35,6 +36,7 @@ crates/spoon/src/player.rs
 crates/spoon/src/poll.rs
 crates/spoon/src/prefs.rs
 crates/spoon/src/profile.rs
+crates/spoon/src/typing.rs
 crates/spoon/src/verify.rs
 crates/spoon/src/viewer.rs
 crates/spoon/src/window.rs

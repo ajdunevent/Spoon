@@ -163,6 +163,7 @@ fn build(
         });
     });
     conversations.add(&links);
+    let w = Rc::downgrade(window);
     let d = daemon.clone();
     conversations.add(&switch(
         window,
@@ -172,6 +173,9 @@ fn build(
         markdown,
         move |on| {
             let d = d.clone();
+            if let Some(window) = w.upgrade() {
+                window.markdown.set(on);
+            }
             async move { d.set_markdown(on).await }
         },
     ));

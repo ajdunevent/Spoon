@@ -1,4 +1,5 @@
-//! Text with small pictures in it: emoji that aren't in any font.
+//! Text with small pictures in it, emoji that aren't in any font, and with
+//! the people it mentions picked out.
 
 use std::cell::{Cell, RefCell};
 
@@ -21,6 +22,9 @@ mod imp {
         pub(super) places: RefCell<Vec<i32>>,
         pub(super) pictures: RefCell<Vec<Option<gdk::Texture>>>,
         pub(super) size: Cell<f32>,
+        /// Where in the text people are mentioned, in bytes.
+        pub(super) mentions: RefCell<Vec<(usize, usize)>>,
+        pub(super) own: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -44,7 +48,6 @@ mod imp {
 
     impl WidgetImpl for Rich {
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
-            self.parent_snapshot(snapshot);
             let label = self.label.borrow();
             let Some(label) = &*label else { return };
             let (x, y) = label.layout_offsets();
@@ -53,6 +56,8 @@ mod imp {
             let Some(start) = label.compute_point(&*self.obj(), &start) else {
                 return;
             };
+            self.highlight(snapshot, &layout, &start);
+            self.parent_snapshot(snapshot);
             let size = self.size.get();
             let pictures = self.pictures.borrow();
             for (place, picture) in self.places.borrow().iter().zip(&*pictures) {
@@ -75,16 +80,83 @@ mod imp {
             }
         }
     }
+
+    impl Rich {
+        /// Behind the mentions, on each line they're on: Pango's own
+        /// backgrounds have square corners.
+        fn highlight(&self, to: &gtk::Snapshot, layout: &pango::Layout, start: &graphene::Point) {
+            let mentions = self.mentions.borrow();
+            if mentions.is_empty() {
+                return;
+            }
+            let color = highlight_color(self.own.get());
+            let unit = pango::SCALE as f32;
+            let mut lines = layout.iter();
+            loop {
+                if let Some(line) = lines.line_readonly() {
+                    let first = line.start_index();
+                    let last = first + line.length();
+                    let (_, all) = lines.line_extents();
+                    for (from, end) in mentions.iter() {
+                        let (from, end) = (*from as i32, *end as i32);
+                        let (from, end) = (from.max(first), end.min(last));
+                        if from >= end {
+                            continue;
+                        }
+                        for part in line.x_ranges(from, end).chunks_exact(2) {
+                            let area = graphene::Rect::new(
+                                start.x() + part[0] as f32 / unit - PAD,
+                                start.y() + all.y() as f32 / unit,
+                                (part[1] - part[0]) as f32 / unit + 2.0 * PAD,
+                                all.height() as f32 / unit,
+                            );
+                            to.push_rounded_clip(&gtk::gsk::RoundedRect::from_rect(area, ROUND));
+                            to.append_color(&color, &area);
+                            to.pop();
+                        }
+                    }
+                }
+                if !lines.next_line() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// How far a highlight goes past the name, and how round it is.
+const PAD: f32 = 2.0;
+const ROUND: f32 = 4.0;
+
+/// The accent color, as strong as it takes to stand out on the message.
+fn highlight_color(own: bool) -> gdk::RGBA {
+    let style = adw::StyleManager::default();
+    #[cfg(feature = "gnome-51")]
+    let accent = style.accent_color_rgba();
+    #[cfg(not(feature = "gnome-51"))]
+    let accent = gdk::RGBA::new(0.21, 0.52, 0.89, 1.0);
+    accent.with_alpha(match (style.is_dark(), own) {
+        (true, _) => 0.6,
+        (false, true) => 0.4,
+        (false, false) => 0.3,
+    })
 }
 
 glib::wrapper! {
-    /// A label, and the pictures over it.
+    /// A label, the pictures over it, and the highlights under it.
     pub struct Rich(ObjectSubclass<imp::Rich>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
 impl Rich {
+    /// Has `mentions` stand out, in a message of the user's own or not.
+    pub fn highlight(&self, mentions: Vec<(usize, usize)>, own: bool) {
+        self.imp().mentions.replace(mentions);
+        self.imp().own.set(own);
+        self.queue_draw();
+    }
+
     /// `emoji`: the URI and name of the picture for each [`PLACE`] in the
     /// label, `size` pixels high.
     pub fn new(
@@ -110,7 +182,9 @@ impl Rich {
             shape.set_end_index((*place as usize + PLACE.len_utf8()) as u32);
             all.insert(shape);
         }
-        label.set_attributes(Some(&all));
+        if !places.is_empty() {
+            label.set_attributes(Some(&all));
+        }
         label.set_parent(&rich);
         this.pictures.replace(vec![None; places.len()]);
         this.places.replace(places);
@@ -118,7 +192,9 @@ impl Rich {
         this.label.replace(Some(label.clone()));
         // What a screen reader says, and what a mouse finds out.
         let names: Vec<_> = emoji.iter().map(|(_, name)| name.as_str()).collect();
-        rich.update_property(&[gtk::accessible::Property::Description(&names.join(" "))]);
+        if !names.is_empty() {
+            rich.update_property(&[gtk::accessible::Property::Description(&names.join(" "))]);
+        }
         for (i, (uri, _)) in emoji.iter().enumerate() {
             let weak = rich.downgrade();
             util::load_picture(account, uri, move |picture| {

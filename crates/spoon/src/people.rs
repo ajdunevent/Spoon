@@ -13,7 +13,7 @@ use crate::util::{flag, load_avatar, number, text};
 use crate::window::{Account, Window, key};
 use crate::{manage, verify};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Person {
     pub id: String,
     pub name: String,

@@ -28,6 +28,7 @@ use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::tombstone::RoomTombstoneEventContent;
 use matrix_sdk::ruma::events::space::child::{SpaceChildEventContent, SyncSpaceChildEvent};
 use matrix_sdk::ruma::events::space::parent::SpaceParentEventContent;
+use matrix_sdk::ruma::events::typing::SyncTypingEvent;
 use matrix_sdk::ruma::matrix_uri::MatrixId;
 use matrix_sdk::ruma::room::RoomType;
 use matrix_sdk::ruma::serde::Raw;
@@ -95,6 +96,7 @@ pub struct Summary {
     notify: &'static str,
     pub preview: String,
     pub preview_sender: String,
+    preview_from: String,
     /// The picture of who wrote it.
     pub sender_avatar: String,
     time: u64,
@@ -215,7 +217,8 @@ impl Summary {
             }
         };
         let direct = room.is_direct().await.unwrap_or(false);
-        let (preview, preview_sender, time, sender_avatar) = newest(room, direct).await;
+        let (preview, preview_sender, time, sender_avatar, preview_from) =
+            newest(room, direct).await;
         let successor = room.successor_room().map(|s| s.room_id);
         let call = match membership {
             "joined" => call::members(room).await,
@@ -264,6 +267,7 @@ impl Summary {
             },
             preview,
             preview_sender,
+            preview_from,
             sender_avatar,
             time,
             replaced: successor
@@ -318,6 +322,7 @@ impl Summary {
         put(&mut dict, "recency", self.recency);
         put(&mut dict, "preview", self.preview.as_str());
         put(&mut dict, "preview-sender", self.preview_sender.as_str());
+        put(&mut dict, "preview-from", self.preview_from.as_str());
         put(&mut dict, "time", self.time);
         put(&mut dict, "successor", self.successor.as_str());
         put(&mut dict, "replaced", self.replaced);
@@ -414,8 +419,9 @@ async fn avatar(room: &Room, direct: bool) -> String {
     String::new()
 }
 
-/// The newest message: what it says, who said it, when, and their picture.
-type Newest = (String, String, u64, String);
+/// The newest message: what it says, who said it, when, their picture, and
+/// their ID.
+type Newest = (String, String, u64, String, String);
 
 async fn newest(room: &Room, direct: bool) -> Newest {
     let (time, sender, own, profile, content) = match RoomExt::latest_event(room).await {
@@ -449,7 +455,8 @@ async fn newest(room: &Room, direct: bool) -> Newest {
     } else {
         name
     };
-    (text, named, u64::from(time.0), profile_avatar(&profile))
+    let picture = profile_avatar(&profile);
+    (text, named, u64::from(time.0), picture, sender.to_string())
 }
 
 /// The list as last told to the window. Cheap to clone.
@@ -641,6 +648,33 @@ impl RoomList {
             if closed {
                 return;
             }
+        }
+    }
+}
+
+/// Tells the window who is writing, in any room.
+pub async fn follow_typing(client: Client, bus: zbus::Connection, path: ObjectPath<'static>) {
+    let (tx, mut changes) = tokio::sync::mpsc::unbounded_channel();
+    let handler = client.add_event_handler(move |event: SyncTypingEvent, room: Room| {
+        let _ = tx.send((room, event.content.user_ids));
+        std::future::ready(())
+    });
+    let _guard = client.event_handler_drop_guard(handler);
+    let mut writing: HashMap<OwnedRoomId, Vec<String>> = HashMap::new();
+    while let Some((room, users)) = changes.recv().await {
+        let others = users.iter().filter(|u| *u != room.own_user_id());
+        let users: Vec<String> = others.map(ToString::to_string).collect();
+        let id = room.room_id();
+        if writing.get(id).map_or(&[][..], Vec::as_slice) == users {
+            continue;
+        }
+        if users.is_empty() {
+            writing.remove(id);
+        } else {
+            writing.insert(id.to_owned(), users.clone());
+        }
+        if let Ok(emitter) = SignalEmitter::new(&bus, &path) {
+            let _ = Rooms::typing_changed(&emitter, id.as_str(), users).await;
         }
     }
 }
@@ -1863,6 +1897,14 @@ impl Rooms {
         emitter: &SignalEmitter<'_>,
         changed: Vec<Dict>,
         removed: Vec<String>,
+    ) -> zbus::Result<()>;
+
+    /// The others writing in a room now, by ID.
+    #[zbus(signal)]
+    async fn typing_changed(
+        emitter: &SignalEmitter<'_>,
+        room: &str,
+        users: Vec<String>,
     ) -> zbus::Result<()>;
 
     #[zbus(signal)]

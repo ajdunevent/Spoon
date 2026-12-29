@@ -557,6 +557,8 @@ pub fn to_dict(item: &TimelineItem, me: &UserId) -> Dict {
         put(&mut dict, "waveform", waveform);
     }
     put(&mut dict, "mention", event.is_highlighted());
+    let mentions = content.as_message().and_then(|m| m.mentions());
+    put(&mut dict, "everyone", mentions.is_some_and(|m| m.room));
     // Including who sent it: that's as far as they have read, too.
     let mut readers: Vec<_> = event
         .read_receipts()

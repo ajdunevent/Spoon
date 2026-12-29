@@ -6,7 +6,7 @@
   <name>Spoon</name>
   <summary>Chat over Matrix</summary>
   <developer id="net.dunevent">
-    <name>Spoon Contributors</name>
+    <name>Spoon contributors</name>
   </developer>
   <description>
     <p>
@@ -56,6 +56,22 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.2" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Typing dots show where the message will be, with who is writing in rooms, and the message takes their place without a jump</li>
+          <li>Typing also shows in the list of chats</li>
+          <li>Messages that were replied to have a button that goes to the reply</li>
+          <li>People mentioned in a message are highlighted</li>
+          <li>The “+” menu can add links and formatting</li>
+          <li>Reactions overlap the edge of their message</li>
+          <li>Resting the pointer on a reaction shows who reacted, and on the pictures beside a message who has read it</li>
+          <li>Sending a message while scrolled back no longer jumps to the newest ones</li>
+          <li>Pictures that claim to be enormous are refused, as they could use up all memory</li>
+          <li>In encrypted calls, Spoon tries again within seconds if the others couldn’t be sent what they need to hear you</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-28">
       <description>
         <p>Fixes from the first day.</p>

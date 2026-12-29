@@ -6,6 +6,8 @@ use adw::prelude::*;
 use sourceview5::prelude::*;
 use spoon_dbus::{CODE_END, CODE_START, COVER_END, COVER_START, EMOJI_END, EMOJI_START};
 
+use crate::util::matrix_link;
+
 /// What a click on a cover activates, followed by its number.
 pub const COVER_LINK: &str = "spoon-cover:";
 
@@ -59,6 +61,76 @@ pub fn emoji(markup: &str) -> (String, Vec<(String, String)>) {
     }
     out.push_str(&written(rest));
     (out, found)
+}
+
+/// The links to people in it, as text in `color` rather than like links, and
+/// where they are in the text that shows, in bytes.
+pub fn people(markup: &str, color: &str) -> (String, Vec<(usize, usize)>) {
+    let mut out = String::new();
+    let mut found = Vec::new();
+    let mut rest = markup;
+    let mut at = 0;
+    while let Some((before, after)) = rest.split_once("<a href=\"") {
+        let Some((uri, link)) = after.split_once("\">") else {
+            break;
+        };
+        let (inside, next) = link.split_once("</a>").unwrap_or((link, ""));
+        out.push_str(before);
+        at += shown_len(before);
+        let to = matrix_link(&uri.replace("&amp;", "&"));
+        let person = to.is_some_and(|(who, message)| who.starts_with('@') && message.is_none());
+        let end = at + shown_len(inside);
+        if person && end > at {
+            found.push((at, end));
+            out.push_str(&format!(
+                "<a href=\"{uri}\"><span underline=\"none\" {color}>{inside}</span></a>"
+            ));
+        } else {
+            out.push_str(&format!("<a href=\"{uri}\">{inside}</a>"));
+        }
+        at = end;
+        rest = next;
+    }
+    out.push_str(rest);
+    (out, found)
+}
+
+/// How many bytes of text a piece of markup makes.
+fn shown_len(markup: &str) -> usize {
+    let mut len = 0;
+    let mut rest = markup;
+    while let Some(at) = rest.find(['<', '&']) {
+        len += at;
+        let (tag, end) = (rest[at..].starts_with('<'), &rest[at + 1..]);
+        let Some((name, next)) = end.split_once(if tag { '>' } else { ';' }) else {
+            return len;
+        };
+        if !tag {
+            len += match name.strip_prefix('#') {
+                None => 1,
+                Some(n) => {
+                    let n = match n.strip_prefix('x') {
+                        Some(hex) => u32::from_str_radix(hex, 16),
+                        None => n.parse(),
+                    };
+                    n.ok().and_then(char::from_u32).map_or(0, char::len_utf8)
+                }
+            };
+        }
+        rest = next;
+    }
+    len + rest.len()
+}
+
+/// Where a text says `@room`, in bytes.
+pub fn everyone(text: &str) -> Vec<(usize, usize)> {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    text.match_indices("@room")
+        .map(|(at, all)| (at, at + all.len()))
+        .filter(|(at, end)| {
+            !word(text[..*at].chars().next_back()) && !word(text[*end..].chars().next())
+        })
+        .collect()
 }
 
 /// Colors the code in blocks that say their language, for a light or dark
@@ -225,6 +297,26 @@ pub fn disguised(markup: &str, uri: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_and_everyone() {
+        let ann = "https://matrix.to/#/@ann:b.org";
+        let markup = format!(
+            "<b>é &amp; &#39;</b> <a href=\"{ann}\">@Ann &lt;3</a>, \
+             <a href=\"https://b.org\">b</a> <a href=\"matrix:u/ben:b.org\"><i>Ben</i></a>!"
+        );
+        let (out, found) = people(&markup, "alpha=\"80%\"");
+        let plain = out
+            .replace("<a href", "<span face")
+            .replace("</a>", "</span>");
+        let text = adw::gtk::pango::parse_markup(&plain, '\0');
+        let text = text.unwrap().1;
+        let found: Vec<&str> = found.iter().map(|(a, b)| &text[*a..*b]).collect();
+        assert_eq!(found, ["@Ann <3", "Ben"]);
+        assert!(out.contains("<a href=\"https://b.org\">b</a>"));
+        assert!(people("no one", "").1.is_empty());
+        assert_eq!(everyone("@room, me@room and @roomy"), [(0, 5)]);
+    }
 
     #[test]
     fn covers_say_nothing() {

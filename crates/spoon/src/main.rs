@@ -19,6 +19,7 @@ mod dialogs;
 mod emoji;
 mod explore;
 mod find;
+mod format;
 mod history;
 #[path = "../../spoon-daemon/src/i18n.rs"]
 mod i18n;
@@ -38,6 +39,7 @@ mod rich;
 mod share;
 mod text;
 mod timefmt;
+mod typing;
 mod util;
 mod verify;
 mod viewer;

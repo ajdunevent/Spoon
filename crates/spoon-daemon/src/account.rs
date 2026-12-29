@@ -157,6 +157,11 @@ impl Account {
         notifier.recall(list.ids());
         notify::account_came();
         tasks.spawn(crate::rooms::refill(client.clone()));
+        tasks.spawn(crate::rooms::follow_typing(
+            client.clone(),
+            bus.clone(),
+            path.clone(),
+        ));
         tasks.spawn(crate::own::follow(
             client.clone(),
             bus.clone(),

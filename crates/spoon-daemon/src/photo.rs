@@ -49,6 +49,8 @@ pub fn poster(data: Vec<u8>) -> Option<Thumbnail> {
 /// The longest side of a photo that was made smaller: plenty for a phone or
 /// laptop. From Piopio.
 const COMPRESSED: u32 = 2048;
+/// The most memory to take for a picture. A small file can say it's enormous.
+const BUDGET: u64 = 512 << 20;
 /// Smaller files stay as they are.
 const LARGE: usize = 1_000_000;
 
@@ -68,6 +70,9 @@ pub fn compress(bytes: &[u8]) -> Option<(Vec<u8>, mime::Mime)> {
         _ => return None,
     }
     let mut decoder = reader.into_decoder().ok()?;
+    if decoder.total_bytes() > BUDGET {
+        return None;
+    }
     let turn = decoder.orientation().ok()?;
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(turn);
@@ -101,6 +106,9 @@ pub fn small(bytes: &[u8]) -> Option<Thumbnail> {
     let clear = reader.format() != Some(ImageFormat::Jpeg);
     let mut decoder = reader.into_decoder().ok()?;
     let turn = decoder.orientation().ok()?;
+    if decoder.total_bytes() > BUDGET {
+        return None;
+    }
     let (w, h) = decoder.dimensions();
     let most = if w > h { SMALL } else { (SMALL.1, SMALL.0) };
     if w <= most.0 && h <= most.1 {

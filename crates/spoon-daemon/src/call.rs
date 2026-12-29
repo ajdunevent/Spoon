@@ -888,6 +888,8 @@ impl Part {
         let mut again = tokio::time::interval(Duration::from_secs(60));
         again.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut spoken = Instant::now();
+        let mut tries = 0;
+        let mut share_at = None;
         let done = loop {
             let from = self.own.as_ref().and_then(|o| o.from);
             let use_key = async {
@@ -896,8 +898,26 @@ impl Part {
                     None => std::future::pending().await,
                 }
             };
+            // Someone hasn't got the user's key: they hear nothing until then.
+            if !self.unshared(&self.members) {
+                tries = 0;
+                share_at = None;
+            } else if share_at.is_none() {
+                share_at = Some(Instant::now() + retry(tries));
+            }
+            let share_again = async {
+                match share_at {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 done = asked.recv() => break done,
+                () = share_again => {
+                    tries += 1;
+                    share_at = None;
+                    self.share().await;
+                }
                 Some(message) = keys.next() => self.received(message).await,
                 Some((who, about)) = declines.recv() => self.declined(&who, &about).await,
                 Some(_) = changes.next() => self.see().await,
@@ -932,15 +952,21 @@ impl Part {
     async fn see(&mut self) {
         let mut members = members(&self.room).await;
         members.retain(|m| m.user != self.me || m.device != self.device.as_str());
-        let unshared = self.encrypted
-            && self
-                .own
-                .as_ref()
-                .is_some_and(|o| o.with.len() != members.len());
-        if members != self.members || unshared {
+        if members != self.members || self.unshared(&members) {
             self.look(members).await;
         }
     }
+
+    /// Whether any of them still needs the user's key.
+    fn unshared(&self, members: &[Member]) -> bool {
+        let own = self.own.as_ref().filter(|_| self.encrypted);
+        own.is_some_and(|o| o.with.len() != members.len())
+    }
+}
+
+/// How long to wait before trying again to share a key.
+fn retry(tries: u32) -> Duration {
+    Duration::from_secs(1 << tries.min(4))
 }
 
 /// Which device a key is from, what it calls itself, the key's number, and

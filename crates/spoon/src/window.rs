@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use adw::{gdk, gio, glib, gtk};
@@ -20,9 +20,11 @@ use zbus::zvariant::OwnedObjectPath;
 use crate::attach::Files;
 use crate::chat::{Chat, Draft};
 use crate::client::{self, run};
+use crate::composer::typing_dots;
 use crate::find::Everywhere;
 use crate::i18n::{fill, gettext, ngettext};
 use crate::marks::Marked;
+use crate::typing::{Later, Typers};
 use crate::util::{
     self, HIDE_INVITE_PICTURES, flag, load_avatar, number, room_picture, spinner, text,
 };
@@ -131,6 +133,10 @@ struct Entry {
     name: gtk::Label,
     time: gtk::Label,
     preview: gtk::Label,
+    /// The newest message, or dots while someone writes.
+    bottom: gtk::Stack,
+    typers: Typers,
+    typing_ends: Later,
     mute: gtk::Image,
     pin: gtk::Image,
     call: gtk::Image,
@@ -204,6 +210,8 @@ pub struct Window {
     pub hide_images_in_public: Cell<bool>,
     /// `never`, `unencrypted` or `always`.
     pub link_previews: RefCell<String>,
+    /// What's written is Markdown.
+    pub markdown: Cell<bool>,
     /// Joined spaces, by `key`.
     spaces: RefCell<HashMap<String, (Rc<Account>, Dict)>>,
     /// The one whose chats show, or "" for all.
@@ -243,6 +251,7 @@ enum Event {
     Recovery(String),
     Verification(String),
     Rooms(Vec<Dict>, Vec<String>),
+    Typing(String, Vec<String>),
     Emoji,
 }
 
@@ -506,6 +515,7 @@ impl Window {
             hide_images: Cell::new(false),
             hide_images_in_public: Cell::new(false),
             link_previews: RefCell::default(),
+            markdown: Cell::new(true),
             loaded: Cell::new(false),
             placeholder,
             spaces: RefCell::default(),
@@ -780,8 +790,11 @@ impl Window {
         this.split.connect_collapsed_notify(move |_| {
             if let Some(this) = weak.upgrade() {
                 this.show_call();
-                if let Some((_, chat)) = &*this.open.borrow() {
+                if let Some((key, chat)) = &*this.open.borrow() {
                     chat.set_narrow(this.split.is_collapsed());
+                    if let Some(entry) = this.entries.borrow().get(key) {
+                        entry.show_typing(this.is_shown(key));
+                    }
                 }
             }
         });
@@ -897,15 +910,18 @@ impl Window {
                 daemon.link_previews().await?,
                 daemon.mark_style().await?,
                 daemon.compress_photos().await?,
+                daemon.markdown().await?,
             ))
         });
-        let (all, public, invites, links, style, compress) = hide.await.unwrap_or_default();
+        let (all, public, invites, links, style, compress, markdown) =
+            hide.await.unwrap_or_default();
         self.hide_images.set(all);
         self.hide_images_in_public.set(public);
         HIDE_INVITE_PICTURES.set(invites);
         self.link_previews.replace(links);
         self.badges.set(style == "badge");
         self.compress.set(compress);
+        self.markdown.set(markdown);
         for path in paths {
             self.add_account(path).await;
         }
@@ -1068,6 +1084,7 @@ impl Window {
             }
             let changed = rooms.receive_rooms_changed().await.ok()?;
             let emoji = rooms.receive_emoji_changed().await.ok()?;
+            let typing = rooms.receive_typing_changed().await.ok()?;
             Some(futures_util::stream::select_all([
                 follow!(proxy.receive_state_changed().await, Event::State),
                 follow!(proxy.receive_error_changed().await, Event::Error),
@@ -1081,6 +1098,12 @@ impl Window {
                     .filter_map(|s| async move {
                         let args = s.args().ok()?;
                         Some(Event::Rooms(args.changed.clone(), args.removed.clone()))
+                    })
+                    .boxed(),
+                typing
+                    .filter_map(|s| async move {
+                        let args = s.args().ok()?;
+                        Some(Event::Typing(args.room.to_owned(), args.users.clone()))
                     })
                     .boxed(),
                 emoji.map(|_| Event::Emoji).boxed(),
@@ -1107,7 +1130,24 @@ impl Window {
     fn account_event(self: &Rc<Self>, account: &Rc<Account>, event: Event) {
         match event {
             Event::State(state) => {
+                // Nobody would say when they stop.
+                if state != spoon_dbus::state::CONNECTED {
+                    self.nobody_types(account);
+                }
                 account.state.replace(state);
+            }
+            Event::Typing(room, users) => {
+                let key = key(account.path.as_str(), &room);
+                if let Some(entry) = self.entries.borrow_mut().get_mut(&key) {
+                    entry.typers.tell(users.clone(), Instant::now());
+                }
+                if self.is_open(&key)
+                    && let Some((_, chat)) = &*self.open.borrow()
+                {
+                    chat.typing(users);
+                }
+                self.show_typing(&key);
+                return;
             }
             Event::Error(error) => {
                 account.error.replace(error);
@@ -1142,6 +1182,35 @@ impl Window {
         }
         self.update_sidebar();
         self.update_banners();
+    }
+
+    /// The dots of a chat in the list, unless the chat is there to show them.
+    fn show_typing(self: &Rc<Self>, key: &str) {
+        let shown = self.is_shown(key);
+        if let Some(entry) = self.entries.borrow_mut().get_mut(key) {
+            let (weak, key) = (Rc::downgrade(self), key.to_owned());
+            let next = entry.typers.expire(Instant::now());
+            entry.typing_ends.set(next, move || {
+                if let Some(this) = weak.upgrade() {
+                    this.show_typing(&key);
+                }
+            });
+            entry.show_typing(shown);
+        }
+    }
+
+    fn nobody_types(&self, account: &Rc<Account>) {
+        for entry in self.entries.borrow_mut().values_mut() {
+            if entry.account.path == account.path {
+                entry.typers.clear();
+                entry.show_typing(false);
+            }
+        }
+        if let Some((_, chat)) = &*self.open.borrow()
+            && chat.account.path == account.path
+        {
+            chat.nobody_types();
+        }
     }
 
     fn refresh_emoji(&self, account: &Rc<Account>) {
@@ -1298,6 +1367,9 @@ impl Window {
         let row = {
             let mut entries = self.entries.borrow_mut();
             let entry = entries.get_mut(&key).expect("just added");
+            if number(&room, "time") > number(&entry.room, "time") {
+                entry.typers.wrote(&text(&room, "preview-from"));
+            }
             entry.room = room.clone();
             entry.show(self.is_shown(&key));
             entry.row.clone()
@@ -1967,7 +2039,11 @@ impl Window {
                     entry.show(Some(key) != before);
                 }
             }
+            let typing = entries.get(key).map(|e| e.typers.told().to_vec());
             drop(entries);
+            if let (Some(typing), Some((_, chat))) = (typing, &*self.open.borrow()) {
+                chat.typing(typing);
+            }
             self.refilter();
         } else if let (Some(id), Some((_, chat))) = (message, &*self.open.borrow()) {
             chat.go_to(id);
@@ -2080,7 +2156,15 @@ fn make_row(account: &Rc<Account>, key: &str, room: &Dict) -> Entry {
         .valign(gtk::Align::Center)
         .build();
     let bottom = gtk::Box::builder().spacing(6).build();
-    bottom.append(&preview);
+    let dots = typing_dots();
+    dots.set_tooltip_text(Some(&gettext("Typing…")));
+    dots.add_css_class("typing");
+    let what = gtk::Stack::builder()
+        .transition_type(gtk::StackTransitionType::Crossfade)
+        .build();
+    what.add_named(&preview, Some("preview"));
+    what.add_named(&dots, Some("typing"));
+    bottom.append(&what);
     bottom.append(&badge);
     let column = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -2109,6 +2193,9 @@ fn make_row(account: &Rc<Account>, key: &str, room: &Dict) -> Entry {
         name,
         time,
         preview,
+        bottom: what,
+        typers: Typers::default(),
+        typing_ends: Later::default(),
         mute,
         pin,
         call,
@@ -2119,6 +2206,15 @@ fn make_row(account: &Rc<Account>, key: &str, room: &Dict) -> Entry {
 }
 
 impl Entry {
+    /// `open`: as for `show`.
+    fn show_typing(&self, open: bool) {
+        let dots = !open && !self.typers.is_empty();
+        let name = if dots { "typing" } else { "preview" };
+        if self.bottom.visible_child_name().as_deref() != Some(name) {
+            self.bottom.set_visible_child_name(name);
+        }
+    }
+
     /// `open`: it's the one beside the list.
     fn show(&self, open: bool) {
         let room = &self.room;
@@ -2194,5 +2290,6 @@ impl Entry {
         toggle(self.badge.upcast_ref(), "dot", label.is_empty());
         toggle(self.row.upcast_ref(), "unread", unread);
         toggle(self.preview.upcast_ref(), "draft", drafted);
+        self.show_typing(open);
     }
 }

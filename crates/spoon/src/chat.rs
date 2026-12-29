@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use adw::{gdk, gio, glib, gtk};
@@ -20,12 +20,14 @@ use crate::client::{self, run};
 use crate::complete::{self, Completer, Sources};
 use crate::composer::{Composer, HeaderTitle};
 use crate::find::Finder;
+use crate::format;
 use crate::history::{History, content_width};
 use crate::i18n::{fill, gettext, ngettext};
 use crate::panel::{Panel, Pick};
 use crate::people::{self, Person};
 use crate::player::Playable;
 use crate::rich::Rich;
+use crate::typing::{Later, Typers, TypingRow};
 use crate::util::{flag, load_avatar, load_picture, number, size, spinner, text, texture};
 use crate::viewer::{self, Viewer};
 use crate::window::{Account, CloneDict, Window};
@@ -39,6 +41,12 @@ const PICTURE_WIDTH: f64 = 360.0;
 const PICTURE_HEIGHT: f64 = 300.0;
 /// Older messages are loaded when there are fewer screens than this above.
 const PAGES_AHEAD: f64 = 4.0;
+/// How long the pointer rests on a reaction or the readers before it says who, and
+/// how long it may be away again: there's a gap on the way to the list.
+const REST: Duration = Duration::from_millis(500);
+const AWAY: Duration = Duration::from_millis(300);
+/// How many of the last messages to look through for ones that just came.
+const LATEST: usize = 20;
 /// Messages this close together, by one person, share a name.
 const GROUP: i64 = 10 * 60 * 1000;
 
@@ -141,7 +149,6 @@ enum Place {
 
 enum Event {
     Items(u64, Vec<Splice>),
-    Typing(Vec<String>),
     Identities(Vec<(String, String, bool)>),
 }
 
@@ -172,8 +179,16 @@ pub struct Chat {
     /// Whether messages go encrypted, and what that means.
     lock: gtk::MenuButton,
     lock_note: gtk::Box,
-    typing_label: gtk::Label,
-    typing_clamp: adw::Clamp,
+    /// The replies here to each message, first come first, by ID.
+    replies: RefCell<HashMap<String, Vec<String>>>,
+    /// Who reacted or has read something, if that's being shown.
+    resting: glib::WeakRef<gtk::Popover>,
+    /// Who is writing, and their place after the last message.
+    typers: RefCell<Typers>,
+    typing_row: TypingRow,
+    /// Those in it, and whether it goes on from the message before it.
+    typing_shown: RefCell<(Vec<Person>, bool)>,
+    typing_ends: Later,
     mode: RefCell<Mode>,
     mentions: RefCell<Mentions>,
     /// What's being written, as the daemon last heard it.
@@ -326,6 +341,8 @@ impl Chat {
         header.pack_end(&call_button);
 
         let history = History::default();
+        let typing_row = TypingRow::new();
+        history.set_foot(&typing_row.widget);
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
@@ -362,13 +379,6 @@ impl Chat {
         shown.add_overlay(&to_newest);
         shown.add_overlay(&to_newest_count);
 
-        let typing_label = gtk::Label::builder()
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .margin_start(18)
-            .margin_bottom(4)
-            .css_classes(["caption", "dim-label"])
-            .build();
         let mode_label = gtk::Label::builder()
             .xalign(0.0)
             .hexpand(true)
@@ -387,14 +397,14 @@ impl Chat {
 
         let composer = Composer::new();
         let attach_menu = gio::Menu::new();
-        fill_attach_menu(&attach_menu, false, false);
+        fill_attach_menu(&attach_menu, false, false, window.markdown.get());
         let attach = gtk::MenuButton::builder()
             .icon_name("list-add-symbolic")
             .direction(gtk::ArrowType::Up)
             .menu_model(&attach_menu)
             .tooltip_text(gettext("Add"))
             .valign(gtk::Align::End)
-            .css_classes(["flat", "circular", "composer-button"])
+            .css_classes(["flat", "circular", "composer-button", "add-button"])
             .build();
         // One rounded box: Add on the left, then the text, the lock and a
         // round Send, which stay on the bottom line as the text grows.
@@ -502,11 +512,6 @@ impl Chat {
         let bars = crate::call::Bars::new();
         content.append(&bars.widget);
         content.append(&stack);
-        let typing_clamp = adw::Clamp::builder()
-            .maximum_size(860)
-            .child(&typing_label)
-            .build();
-        content.append(&typing_clamp);
         let panel = Panel::new(&account.proxy);
         content.append(&panel.widget);
         content.append(&composer_bar);
@@ -557,8 +562,12 @@ impl Chat {
             send: send.clone(),
             lock,
             lock_note,
-            typing_label,
-            typing_clamp,
+            replies: RefCell::default(),
+            resting: glib::WeakRef::new(),
+            typers: RefCell::default(),
+            typing_row,
+            typing_shown: RefCell::default(),
+            typing_ends: Later::default(),
             mode: RefCell::default(),
             mentions: RefCell::default(),
             kept: RefCell::default(),
@@ -708,7 +717,7 @@ impl Chat {
         self.title.picture.connect_clicked(move |_| f());
         let share = gio::SimpleActionGroup::new();
         macro_rules! share {
-            ($name:literal, |$this:ident| $body:expr) => {{
+            ($name:expr, |$this:ident| $body:expr) => {{
                 let action = gio::SimpleAction::new($name, None);
                 let f = on!(|$this| $body);
                 action.connect_activate(move |_, _| f());
@@ -717,6 +726,14 @@ impl Chat {
         }
         share!("file", |this| this.pick_file());
         share!("emoji", |this| this.show_panel());
+        share!("link", |this| this.add_link());
+        for (action, _, kind) in format::all() {
+            let menu = attach.downgrade();
+            share!(action, |this| {
+                let menu = menu.upgrade().and_then(|b| b.popover());
+                this.format(kind, menu)
+            });
+        }
         share!("photo", |this| this.capture(Some(capture::Mode::Photo)));
         share!("video", |this| this.capture(Some(capture::Mode::Video)));
         share!("audio", |this| this.capture(None));
@@ -725,14 +742,21 @@ impl Chat {
         self.page.insert_action_group("attach", Some(&share));
         // Whether there's a camera and a microphone, now and whenever the
         // menu opens: a headset may be plugged in meanwhile.
-        let (menu, shown) = (attach_menu.clone(), Rc::new(Cell::new((false, false))));
+        let (menu, shown) = (
+            attach_menu.clone(),
+            Rc::new(Cell::new((false, false, true))),
+        );
+        let weak = Rc::downgrade(self);
         let check = move || {
             let (menu, shown) = (menu.clone(), shown.clone());
+            let window = weak.upgrade().and_then(|this| this.window());
+            let markdown = window.is_some_and(|w| w.markdown.get());
             glib::spawn_future_local(async move {
                 let camera = capture::has_camera().await;
                 let microphone = capture::has_microphone().await != Some(false);
-                if shown.replace((camera, microphone)) != (camera, microphone) {
-                    fill_attach_menu(&menu, camera, microphone);
+                let now = (camera, microphone, markdown);
+                if shown.replace(now) != now {
+                    fill_attach_menu(&menu, camera, microphone, markdown);
                 }
             });
         };
@@ -860,7 +884,7 @@ impl Chat {
             let Some(this) = weak.upgrade() else { return };
             let width = content_width(this.history.width());
             // All of it as wide as the messages.
-            for clamp in [&this.composer_clamp, &this.typing_clamp, &this.panel.clamp] {
+            for clamp in [&this.composer_clamp, &this.panel.clamp] {
                 clamp.set_maximum_size(width);
                 clamp.set_tightening_threshold(width);
             }
@@ -970,6 +994,75 @@ impl Chat {
         });
     }
 
+    /// Formats what's selected, or makes a place to write in, and goes on
+    /// there.
+    fn format(&self, kind: format::Kind, menu: Option<gtk::Popover>) {
+        self.composer.format(kind);
+        self.composer.grab_focus();
+        // GTK then gives the focus to what was clicked in the menu, though
+        // that's closed. Taken back when it does.
+        let window = self.composer.view.root().and_downcast::<gtk::Window>();
+        let (Some(window), Some(menu)) = (window, menu) else {
+            return;
+        };
+        let view = self.composer.view.downgrade();
+        let id = window.connect_focus_widget_notify(move |w| {
+            let focus = gtk::prelude::GtkWindowExt::focus(w);
+            if !menu.is_mapped() && focus.is_some_and(|f| f.is_ancestor(&menu)) {
+                let view = view.clone();
+                glib::idle_add_local_once(move || {
+                    if let Some(view) = view.upgrade() {
+                        view.grab_focus();
+                    }
+                });
+            }
+        });
+        glib::timeout_add_local_once(Duration::from_secs(1), move || window.disconnect(id));
+    }
+
+    /// Asks for a link, to put in place of what's selected or where the
+    /// cursor is.
+    fn add_link(self: &Rc<Self>) {
+        let Some(window) = self.window() else { return };
+        let ask = adw::AlertDialog::new(Some(&gettext("Add Link")), None);
+        let shown = adw::EntryRow::builder().title(gettext("Text")).build();
+        shown.set_text(&self.composer.selected_text().replace('\n', " "));
+        let address = adw::EntryRow::builder()
+            .title(gettext("Address"))
+            .input_purpose(gtk::InputPurpose::Url)
+            .build();
+        let group = adw::PreferencesGroup::new();
+        for row in [&shown, &address] {
+            row.set_activates_default(true);
+            group.add(row);
+        }
+        ask.set_extra_child(Some(&group));
+        ask.add_responses(&[("cancel", &gettext("_Cancel")), ("add", &gettext("_Add"))]);
+        ask.set_response_appearance("add", adw::ResponseAppearance::Suggested);
+        ask.set_default_response(Some("add"));
+        ask.set_response_enabled("add", false);
+        let weak = ask.downgrade();
+        address.connect_changed(move |row| {
+            if let Some(ask) = weak.upgrade() {
+                ask.set_response_enabled("add", format::address(&row.text()).is_some());
+            }
+        });
+        let first = if shown.text().is_empty() {
+            &shown
+        } else {
+            &address
+        };
+        ask.set_focus(Some(first));
+        let weak = Rc::downgrade(self);
+        ask.connect_response(Some("add"), move |_, _| {
+            if let (Some(this), Some(to)) = (weak.upgrade(), format::address(&address.text())) {
+                this.composer.insert(&format::link(&shown.text(), &to));
+                this.composer.grab_focus();
+            }
+        });
+        ask.present(Some(&window.window));
+    }
+
     /// All emoji and stickers, to put into the message.
     fn show_panel(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
@@ -1001,7 +1094,7 @@ impl Chat {
             self.mode_bar.set_reveal_child(false);
             self.keep_draft_soon();
         }
-        self.go_to_newest();
+        self.follow_sent();
         self.call(|p| async move { p.send_sticker(&uri, &to).await });
     }
 
@@ -1449,28 +1542,22 @@ impl Chat {
         let p = proxy.clone();
         let events = client::forward(move || async move {
             let items = p.receive_items_changed().await.ok()?;
-            let typing = p.receive_typing_changed().await;
             let changed = p.receive_changed_identities_changed().await;
             let _ = ready_tx.send(()).await;
             Some(futures_util::stream::select(
-                futures_util::stream::select(
-                    items
-                        .filter_map(|s| async move {
-                            let args = s.args().ok()?;
-                            let splices = args
-                                .splices
-                                .iter()
-                                .map(|(at, gone, new)| {
-                                    (*at, *gone, new.iter().map(CloneDict::clone_dict).collect())
-                                })
-                                .collect();
-                            Some(Event::Items(args.serial, splices))
-                        })
-                        .boxed(),
-                    typing
-                        .filter_map(|c| async move { c.get().await.ok().map(Event::Typing) })
-                        .boxed(),
-                ),
+                items
+                    .filter_map(|s| async move {
+                        let args = s.args().ok()?;
+                        let splices = args
+                            .splices
+                            .iter()
+                            .map(|(at, gone, new)| {
+                                (*at, *gone, new.iter().map(CloneDict::clone_dict).collect())
+                            })
+                            .collect();
+                        Some(Event::Items(args.serial, splices))
+                    })
+                    .boxed(),
                 changed
                     .filter_map(|c| async move { c.get().await.ok().map(Event::Identities) })
                     .boxed(),
@@ -1500,6 +1587,7 @@ impl Chat {
                     if serial > this.serial.get() {
                         this.serial.set(serial);
                         let before = this.items.borrow().len();
+                        let known = this.latest();
                         for (at, gone, new) in splices {
                             this.splice(at as usize, gone as usize, new);
                         }
@@ -1508,11 +1596,11 @@ impl Chat {
                         if this.items.borrow().len() < before {
                             this.at_start.set(false);
                         }
+                        this.take_places(&known);
                         this.arrived();
                         this.scrolled();
                     }
                 }
-                Event::Typing(who) => this.show_typing(&who),
                 Event::Identities(who) => this.show_identities(who),
             }
         }
@@ -1720,9 +1808,79 @@ impl Chat {
                 stale.push(i);
             }
         }
+        for i in self.find_replies() {
+            if !stale.contains(&i) {
+                stale.push(i);
+            }
+        }
         for i in stale {
             self.draw(i);
         }
+    }
+
+    /// Looks again which messages have been replied to. Returns those that
+    /// look different now.
+    fn find_replies(&self) -> Vec<usize> {
+        let items = self.items.borrow();
+        let mut now: HashMap<String, Vec<String>> = HashMap::new();
+        for dict in items.iter().map(|i| &i.dict) {
+            let to = text(dict, "reply-to");
+            if !to.is_empty() && text(dict, "type") != "deleted" {
+                now.entry(to).or_default().push(text(dict, "id"));
+            }
+        }
+        let before = self.replies.replace(now);
+        let now = self.replies.borrow();
+        let count =
+            |of: &HashMap<String, Vec<String>>, id| of.get(id).map_or(0, |r| r.len().min(2));
+        let changed: HashSet<&String> = before
+            .keys()
+            .chain(now.keys())
+            .filter(|id| count(&before, *id) != count(&now, *id))
+            .collect();
+        if changed.is_empty() {
+            return Vec::new();
+        }
+        (0..items.len())
+            .filter(|i| changed.contains(&text(&items[*i].dict, "id")))
+            .collect()
+    }
+
+    /// Goes to the reply to a message, or the first of them.
+    fn replied(self: &Rc<Self>, m: &Dict, own: bool) -> Option<gtk::Button> {
+        let id = text(m, "id");
+        let count = self.replies.borrow().get(&id).map_or(0, Vec::len);
+        if count == 0 || id.is_empty() {
+            return None;
+        }
+        // Down and toward the reply: right under theirs, left under ours.
+        let icon = if own {
+            "replied-ours-symbolic"
+        } else {
+            "replied-symbolic"
+        };
+        let button = gtk::Button::builder()
+            .child(&gtk::Image::builder().icon_name(icon).pixel_size(12).build())
+            .tooltip_text(match count {
+                1 => gettext("Go to Reply"),
+                _ => gettext("Go to the First Reply"),
+            })
+            .valign(gtk::Align::Center)
+            .css_classes(["reply-badge", "pill"])
+            .build();
+        let weak = Rc::downgrade(self);
+        button.connect_clicked(move |_| {
+            let Some(this) = weak.upgrade() else { return };
+            let first = this
+                .replies
+                .borrow()
+                .get(&id)
+                .and_then(|r| r.first().cloned());
+            if let Some(reply) = first {
+                this.go_to(&reply);
+            }
+        });
+        Some(button)
     }
 
     /// Decides again which of the things that happened show as one, around
@@ -1987,25 +2145,44 @@ impl Chat {
         }
         let button = gtk::Button::builder()
             .child(&stack)
-            .tooltip_text(fill(&gettext("Read by {names}"), &[("names", &names)]))
             .valign(gtk::Align::End)
             .css_classes(["flat", "readers"])
             .build();
-        let weak = Rc::downgrade(self);
-        button.connect_clicked(move |button| {
-            if let Some(this) = weak.upgrade() {
-                this.show_readers(button, &people);
+        let said = fill(&gettext("Read by {names}"), &[("names", &names)]);
+        button.update_property(&[gtk::accessible::Property::Label(&said)]);
+        let list = {
+            let (weak, button) = (Rc::downgrade(self), button.downgrade());
+            move || {
+                let (this, button) = (weak.upgrade()?, button.upgrade()?);
+                Some(this.people_popover(button.upcast_ref(), &people))
+            }
+        };
+        let f = list.clone();
+        button.connect_clicked(move |_| {
+            if let Some(list) = f() {
+                list.popup();
             }
         });
+        self.tell_at_rest(&button, list);
         button.upcast()
     }
 
-    /// Everyone in the stack, and when they read it.
-    fn show_readers(self: &Rc<Self>, anchor: &gtk::Button, people: &[(Person, u64)]) {
+    /// A list of people that lead to their info, each with a time if there is
+    /// one, to show at `anchor`.
+    fn people_popover(
+        self: &Rc<Self>,
+        anchor: &gtk::Widget,
+        people: &[(Person, u64)],
+    ) -> gtk::Popover {
         let list = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .build();
         let popover = gtk::Popover::new();
+        // One at a time.
+        if let Some(before) = self.resting.upgrade() {
+            before.popdown();
+        }
+        self.resting.set(Some(&popover));
         for (person, at) in people.iter().take(100) {
             let line = gtk::Box::builder().spacing(8).build();
             let avatar = adw::Avatar::new(24, Some(&person.name), true);
@@ -2054,9 +2231,20 @@ impl Chat {
         popover.set_parent(anchor);
         popover.connect_closed(|p| {
             let p = p.clone();
-            glib::idle_add_local_once(move || p.unparent());
+            glib::idle_add_local_once(move || {
+                if p.parent().is_some() {
+                    p.unparent();
+                }
+            });
         });
-        popover.popup();
+        // The message may be drawn anew meanwhile.
+        let weak = popover.downgrade();
+        anchor.connect_unmap(move |_| {
+            if let Some(p) = weak.upgrade().filter(|p| p.parent().is_some()) {
+                p.unparent();
+            }
+        });
+        popover
     }
 
     fn message(self: &Rc<Self>, m: &Dict, grouped: bool) -> gtk::Widget {
@@ -2290,6 +2478,12 @@ impl Chat {
                 markup = format!("<i><b>{name}</b> {markup}</i>");
             }
             let (markup, emoji) = markup_text::emoji(&markup);
+            // As the message's other text, or it would be hard to read there.
+            let color = match dark {
+                true => "foreground=\"#ffffff\"",
+                false => "foreground=\"#000006\" fgalpha=\"80%\"",
+            };
+            let (markup, mut mentions) = markup_text::people(&markup, color);
             let label = gtk::Label::builder()
                 .wrap(true)
                 .wrap_mode(gtk::pango::WrapMode::WordChar)
@@ -2301,6 +2495,10 @@ impl Chat {
                 label.set_markup(&markup);
             } else {
                 label.set_label(&text(m, "body"));
+                mentions.clear();
+            }
+            if flag(m, "everyone") {
+                mentions.extend(markup_text::everyone(&label.text()));
             }
             // They can be mixed with those in fonts.
             let alone = markup_text::PLACE.to_string();
@@ -2324,11 +2522,13 @@ impl Chat {
                     false => glib::Propagation::Proceed,
                 }
             });
-            if emoji.is_empty() {
+            if emoji.is_empty() && mentions.is_empty() {
                 bubble.append(&label);
             } else {
                 let size = if few { 48 } else { 22 };
-                bubble.append(&Rich::new(&label, &emoji, size, &self.account.proxy));
+                let rich = Rich::new(&label, &emoji, size, &self.account.proxy);
+                rich.highlight(mentions, own);
+                bubble.append(&rich);
             }
             if self.previews_links()
                 && !matches!(kind.as_str(), "deleted" | "undecryptable")
@@ -2379,6 +2579,10 @@ impl Chat {
                 .css_classes(["caption", "dim-label"])
                 .build()
         };
+        let replied = self.replied(m, own);
+        if let Some(replied) = replied.as_ref().filter(|_| own) {
+            meta.append(replied);
+        }
         if flag(m, "edited") {
             meta.append(&caption(gettext("edited")));
         }
@@ -2400,6 +2604,9 @@ impl Chat {
             meta.append(&caption(line));
         }
         meta.append(&caption(crate::timefmt::message(number(m, "time"))));
+        if let Some(replied) = replied.as_ref().filter(|_| !own) {
+            meta.append(replied);
+        }
         if self.reported.borrow().contains(&text(m, "id")) {
             meta.append(
                 &gtk::Image::builder()
@@ -3371,94 +3578,131 @@ impl Chat {
         true
     }
 
-    /// A long press or a right click on a reaction says who that was.
+    /// Resting the pointer on a reaction says who that was, until it goes
+    /// elsewhere. So does a long press or a right click, until dismissed.
     fn tell_reactors(self: &Rc<Self>, button: &gtk::ToggleButton, id: &str, emoji: &str) {
-        let show = {
+        let list = {
             let (weak, id, emoji) = (Rc::downgrade(self), id.to_owned(), emoji.to_owned());
             let button = button.downgrade();
             move || {
-                if let (Some(this), Some(button)) = (weak.upgrade(), button.upgrade()) {
-                    this.show_reactors(&button, &id, &emoji);
+                let (this, button) = (weak.upgrade()?, button.upgrade()?);
+                let who = this.reactors(&id, &emoji);
+                let who: Vec<_> = who.iter().map(|id| (this.person(id), 0)).collect();
+                if who.is_empty() {
+                    return None;
                 }
+                Some(this.people_popover(button.upcast_ref(), &who))
             }
         };
         let press = gtk::GestureLongPress::builder()
             .propagation_phase(gtk::PropagationPhase::Capture)
             .build();
-        let f = show.clone();
+        let f = list.clone();
         press.connect_pressed(move |g, _, _| {
             // Or it would react as well.
             g.set_state(gtk::EventSequenceState::Claimed);
-            f();
+            if let Some(list) = f() {
+                list.popup();
+            }
         });
         button.add_controller(press);
         let click = gtk::GestureClick::builder().button(3).build();
+        let f = list.clone();
         click.connect_pressed(move |g, _, _, _| {
             g.set_state(gtk::EventSequenceState::Claimed);
-            show();
+            if let Some(list) = f() {
+                list.popup();
+            }
         });
         button.add_controller(click);
+        self.tell_at_rest(button, list);
     }
 
-    fn show_reactors(self: &Rc<Self>, button: &gtk::ToggleButton, id: &str, emoji: &str) {
-        let who: Vec<String> = {
-            let items = self.items.borrow();
-            let Some(m) = items.iter().map(|i| &i.dict).find(|d| text(d, "id") == id) else {
-                return;
-            };
-            let of = |key: &str| m.get(key).and_then(|v| v.try_clone().ok());
-            let all: Vec<(String, u32, bool)> = of("reactions")
-                .and_then(|v| v.try_into().ok())
-                .unwrap_or_default();
-            let mut by: Vec<Vec<String>> = of("reacted")
-                .and_then(|v| v.try_into().ok())
-                .unwrap_or_default();
-            match all.iter().position(|(e, ..)| e == emoji) {
-                Some(n) if n < by.len() => by.swap_remove(n),
-                _ => return,
+    /// Shows `list` while the pointer rests on the button, or is on the list.
+    fn tell_at_rest(
+        &self,
+        button: &(impl IsA<gtk::Button> + IsA<gtk::Widget>),
+        list: impl Fn() -> Option<gtk::Popover> + Clone + 'static,
+    ) {
+        // Opening it, or closing it: whichever is next.
+        let next = Rc::new(Later::default());
+        let shown: Rc<glib::WeakRef<gtk::Popover>> = Rc::default();
+        let close = {
+            let (next, shown) = (Rc::downgrade(&next), shown.clone());
+            move || {
+                let Some(next) = next.upgrade() else { return };
+                let shown = shown.clone();
+                next.set(Some(AWAY), move || {
+                    if let Some(list) = shown.upgrade() {
+                        list.popdown();
+                    }
+                });
             }
         };
-        let list = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
-            .margin_top(6)
-            .margin_bottom(6)
-            .margin_start(6)
-            .margin_end(6)
-            .build();
-        for id in who {
-            let person = self.person(&id);
-            let avatar = adw::Avatar::new(24, Some(&person.name), true);
-            load_avatar(&avatar, &self.account.proxy, &person.avatar);
-            let row = gtk::Box::builder().spacing(8).build();
-            row.append(&avatar);
-            row.append(
-                &gtk::Label::builder()
-                    .label(&person.name)
-                    .xalign(0.0)
-                    .ellipsize(gtk::pango::EllipsizeMode::End)
-                    .max_width_chars(28)
-                    .build(),
-            );
-            list.append(&row);
-        }
-        let popover = gtk::Popover::builder()
-            .child(
-                &gtk::ScrolledWindow::builder()
-                    .hscrollbar_policy(gtk::PolicyType::Never)
-                    .propagate_natural_height(true)
-                    .propagate_natural_width(true)
-                    .max_content_height(300)
-                    .child(&list)
-                    .build(),
-            )
-            .build();
-        popover.set_parent(button);
-        popover.connect_closed(|p| {
-            let p = p.clone();
-            glib::idle_add_local_once(move || p.unparent());
+        let open = {
+            let (weak, shown, close) = (Rc::downgrade(&next), shown.clone(), close.clone());
+            move || {
+                let Some(list) = list() else { return };
+                // The reaction can still be clicked.
+                list.set_autohide(false);
+                let motion = gtk::EventControllerMotion::new();
+                let next = weak.clone();
+                motion.connect_enter(move |_, _, _| {
+                    if let Some(next) = next.upgrade() {
+                        next.set(None, || ());
+                    }
+                });
+                let close = close.clone();
+                motion.connect_leave(move |_| close());
+                list.add_controller(motion);
+                shown.set(Some(&list));
+                list.popup();
+            }
+        };
+        let motion = gtk::EventControllerMotion::new();
+        let at = Cell::new(None);
+        let (f, was) = (next.clone(), shown.clone());
+        motion.connect_motion(move |c, x, y| {
+            let finger = c
+                .current_event_device()
+                .is_some_and(|d| d.source() == gdk::InputSource::Touchscreen);
+            // Coming under a pointer that's still isn't resting it there.
+            let still = at.replace(Some((x, y))).is_none_or(|was| was == (x, y));
+            if finger || still {
+                return;
+            }
+            if was.upgrade().is_some_and(|list| list.is_visible()) {
+                f.set(None, || ());
+            } else {
+                f.set(Some(REST), open.clone());
+            }
         });
-        popover.popup();
+        let f = next.clone();
+        motion.connect_leave(move |_| match shown.upgrade() {
+            Some(_) => close(),
+            None => f.set(None, || ()),
+        });
+        button.add_controller(motion);
+        button.connect_clicked(move |_| next.set(None, || ()));
+    }
+
+    /// Those who reacted like that, by ID.
+    fn reactors(&self, id: &str, emoji: &str) -> Vec<String> {
+        let items = self.items.borrow();
+        let Some(m) = items.iter().map(|i| &i.dict).find(|d| text(d, "id") == id) else {
+            return Vec::new();
+        };
+        let of = |key: &str| m.get(key).and_then(|v| v.try_clone().ok());
+        let all: Vec<(String, u32, bool)> = of("reactions")
+            .and_then(|v| v.try_into().ok())
+            .unwrap_or_default();
+        let mut by: Vec<Vec<String>> = of("reacted")
+            .and_then(|v| v.try_into().ok())
+            .unwrap_or_default();
+        match all.iter().position(|(e, ..)| e == emoji) {
+            Some(n) if n < by.len() => by.swap_remove(n),
+            _ => Vec::new(),
+        }
     }
 
     /// Someone in the room, or at least their ID.
@@ -3903,7 +4147,7 @@ impl Chat {
         self.mode.replace(Mode::New);
         self.mode_bar.set_reveal_child(false);
         if !editing {
-            self.go_to_newest();
+            self.follow_sent();
         }
         if with_files {
             let to = match mode {
@@ -3975,19 +4219,99 @@ impl Chat {
         }
     }
 
-    fn show_typing(&self, who: &[String]) {
-        let line = match who {
-            [] => String::new(),
-            [one] => fill(&gettext("{who} is typing…"), &[("who", one)]),
-            [one, two] => fill(
-                &gettext("{who} and {other} are typing…"),
-                &[("who", one), ("other", two)],
-            ),
-            _ => gettext("Several people are typing…"),
+    /// The newest messages here, by key.
+    fn latest(&self) -> HashSet<String> {
+        let items = self.items.borrow();
+        let last = items.iter().rev().take(LATEST);
+        last.map(|i| text(&i.dict, "key")).collect()
+    }
+
+    /// Messages came: those by people who were writing them take the place of
+    /// the dots, in the same moment.
+    fn take_places(self: &Rc<Self>, known: &HashSet<String>) {
+        if self.typers.borrow().is_empty() {
+            return;
+        }
+        let new: Vec<String> = {
+            let items = self.items.borrow();
+            let last = items.iter().rev().take(LATEST).map(|i| &i.dict);
+            // Not older ones that were loaded meanwhile.
+            last.filter(|m| text(m, "kind") == "message")
+                .take_while(|m| !known.is_empty() && !known.contains(&text(m, "key")))
+                .map(|m| text(m, "sender"))
+                .collect()
         };
-        // The line is always there: coming and going, it would move the chat.
-        self.typing_label.set_label(&line);
-        self.title.show_typing(!who.is_empty());
+        let mut typers = self.typers.borrow_mut();
+        let there = new.iter().filter(|id| typers.wrote(id)).count() > 0;
+        let done = typers.is_empty();
+        drop(typers);
+        if there {
+            if done {
+                self.typing_row.give_way();
+                self.typing_shown.take();
+            }
+            self.history.ease();
+        }
+        self.show_typing();
+    }
+
+    /// What's at the end is what was said last, not a thread or long ago.
+    fn at_present(&self) -> bool {
+        self.live.get() && self.thread.borrow().is_empty()
+    }
+
+    /// Someone is writing, and their dots after the last message can't be
+    /// seen: the title has some.
+    fn typing_above(&self) -> bool {
+        !self.typers.borrow().is_empty() && !(self.at_present() && self.history.sees_foot())
+    }
+
+    /// Who is writing here now, by ID.
+    pub fn typing(self: &Rc<Self>, who: Vec<String>) {
+        self.typers.borrow_mut().tell(who, Instant::now());
+        self.show_typing();
+    }
+
+    pub fn nobody_types(self: &Rc<Self>) {
+        self.typers.borrow_mut().clear();
+        self.show_typing();
+    }
+
+    fn show_typing(self: &Rc<Self>) {
+        let next = self.typers.borrow_mut().expire(Instant::now());
+        let weak = Rc::downgrade(self);
+        self.typing_ends.set(next, move || {
+            if let Some(this) = weak.upgrade() {
+                this.show_typing();
+            }
+        });
+        let people: Vec<Person> = match self.at_present() {
+            true => self.typers.borrow().ids().map(|t| self.person(t)).collect(),
+            false => Vec::new(),
+        };
+        // As their message would.
+        let grouped = match people.as_slice() {
+            [one] => self.items.borrow().last().is_some_and(|last| {
+                let now = glib::real_time() / 1000;
+                text(&last.dict, "kind") == "message"
+                    && text(&last.dict, "sender") == one.id
+                    && now - number(&last.dict, "time") < GROUP
+            }),
+            _ => false,
+        };
+        let shown = (people, grouped);
+        if *self.typing_shown.borrow() != shown {
+            let (people, grouped) = &shown;
+            if people.is_empty() {
+                self.typing_row.close();
+            } else {
+                let direct = flag(&self.room.borrow(), "direct");
+                self.typing_row
+                    .show(people, direct, *grouped, &self.account.proxy);
+            }
+            self.typing_shown.replace(shown);
+        }
+        self.title.show_typing(self.typing_above());
     }
 
     /// Takes a photo or records (video, or sound without a mode), then asks
@@ -4012,7 +4336,7 @@ impl Chat {
         let weak = Rc::downgrade(self);
         location::share(&window, move |geo| {
             if let Some(this) = weak.upgrade() {
-                this.go_to_newest();
+                this.follow_sent();
                 this.call(|p| async move { p.send_location(&geo).await });
             }
         });
@@ -4180,6 +4504,7 @@ impl Chat {
         self.load_older();
         self.load_newer();
         self.update_to_newest();
+        self.show_typing();
     }
 
     /// After going somewhere, once that's laid out.
@@ -4290,12 +4615,20 @@ impl Chat {
         let weak = Rc::downgrade(self);
         poll::create(&window, move |question, answers, several, hidden| {
             let Some(this) = weak.upgrade() else { return };
-            this.go_to_newest();
+            this.follow_sent();
             this.call(|p| async move {
                 let answers: Vec<&str> = answers.iter().map(String::as_str).collect();
                 p.send_poll(&question, &answers, several, hidden).await
             });
         });
+    }
+
+    /// To what's being sent, unless the user has scrolled back to read: they
+    /// stay where they are.
+    fn follow_sent(self: &Rc<Self>) {
+        if self.live.get() && self.history.about_at_end() {
+            self.go_to_newest();
+        }
     }
 
     fn go_to_newest(self: &Rc<Self>) {
@@ -4416,11 +4749,13 @@ impl Chat {
 
 /// Where a message is in the list, by its ID.
 /// What the message box's plus offers: a file, or something made now.
-fn fill_attach_menu(menu: &gio::Menu, camera: bool, microphone: bool) {
+fn fill_attach_menu(menu: &gio::Menu, camera: bool, microphone: bool, markdown: bool) {
     menu.remove_all();
     let all = [
         (true, gettext("Choose _File…"), "attach.file"),
         (true, gettext("_Emoji and Stickers…"), "attach.emoji"),
+        (markdown, gettext("Add _Link…"), "attach.link"),
+        (markdown, gettext("Fo_rmatting"), ""),
         (camera, gettext("Take _Photo…"), "attach.photo"),
         (camera, gettext("Record _Video…"), "attach.video"),
         (microphone, gettext("Record _Audio…"), "attach.audio"),
@@ -4428,7 +4763,13 @@ fn fill_attach_menu(menu: &gio::Menu, camera: bool, microphone: bool) {
         (true, gettext("Create _Poll…"), "attach.poll"),
     ];
     for (there, label, action) in all {
-        if there {
+        if there && action.is_empty() {
+            let kinds = gio::Menu::new();
+            for (action, label, _) in format::all() {
+                kinds.append(Some(&label), Some(&format!("attach.{action}")));
+            }
+            menu.append_submenu(Some(&label), &kinds);
+        } else if there {
             menu.append(Some(&label), Some(action));
         }
     }

@@ -335,10 +335,9 @@ impl Panel {
             return true;
         }
         let known = |known: &mut HashMap<_, bool>| {
-            *known.entry(emoji.as_str()).or_insert_with(|| {
-                let layout = self.list.create_pango_layout(Some(emoji.as_str()));
-                layout.unknown_glyphs_count() == 0
-            })
+            *known
+                .entry(emoji.as_str())
+                .or_insert_with(|| drawn(&self.list, emoji.as_str()))
         };
         known(&mut self.shown.borrow_mut())
     }
@@ -406,7 +405,13 @@ impl Panel {
         match cell {
             One::Emoji(emoji) => {
                 let emoji = *emoji;
-                button.set_label(emoji.as_str());
+                // One that no font has shows as a wide box of digits. All
+                // places are as wide as the widest, so it's cut short.
+                let label = gtk::Label::builder()
+                    .label(emoji.as_str())
+                    .ellipsize(gtk::pango::EllipsizeMode::End)
+                    .build();
+                button.set_child(Some(&label));
                 button.set_tooltip_text(Some(emoji.name()));
                 let weak = Rc::downgrade(self);
                 button.connect_clicked(move |_| {
@@ -494,4 +499,37 @@ impl Panel {
         });
         button.add_controller(click);
     }
+}
+
+/// Whether it shows as one picture of the emoji font. Where that lacks one,
+/// another font may stand in: with a box of digits, or in black and white.
+/// Those made of several fall apart into them.
+fn drawn(list: &gtk::ListView, emoji: &str) -> bool {
+    let look = |text: &str| {
+        let layout = list.create_pango_layout(Some(text));
+        let mut fonts = Vec::new();
+        let mut runs = layout.iter();
+        loop {
+            if let Some(run) = runs.run_readonly() {
+                fonts.push(run.item().analysis().font().describe().family());
+            }
+            if !runs.next_run() {
+                break;
+            }
+        }
+        (layout.unknown_glyphs_count(), fonts, layout.pixel_size().0)
+    };
+    let (_, known, usual) = look("😀");
+    let (missing, fonts, width) = look(emoji);
+    missing == 0 && fonts.iter().all(|f| known.contains(f)) && width * 2 < usual * 3
+}
+
+/// Called by the one test that has GTK, which allows no second one.
+#[cfg(test)]
+pub fn test_drawn() {
+    let list = gtk::ListView::builder().build();
+    assert!(drawn(&list, "😀") && drawn(&list, "👩‍🚀") && drawn(&list, "🇫🇷"));
+    // Not one picture, and not an emoji.
+    assert!(!drawn(&list, "😀😀"));
+    assert!(!drawn(&list, "\u{10FFFD}"));
 }
