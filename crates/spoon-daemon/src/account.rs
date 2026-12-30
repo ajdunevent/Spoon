@@ -1,7 +1,6 @@
 //! One signed-in account: its sync loop and `net.dunevent.Spoon.Account`.
 
-use std::collections::HashMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -41,6 +40,24 @@ use crate::{access, media};
 /// The wait before trying again after an error doubles between these.
 const RETRY_MIN: Duration = Duration::from_secs(5);
 const RETRY_MAX: Duration = Duration::from_secs(300);
+
+/// The SDK starts a failed sync again by itself, at once if the server can be
+/// reached. If it fails for another reason, that would go on for ever, and use
+/// up the battery and mobile data. More often than this in [`OFTEN_IN`], it
+/// has to wait, longer each time.
+const OFTEN: usize = 8;
+const OFTEN_IN: Duration = Duration::from_secs(600);
+const OFTEN_MAX: Duration = Duration::from_secs(120);
+
+/// How long to wait after so many starts in [`OFTEN_IN`].
+fn brake(starts: usize) -> Option<Duration> {
+    let over = u32::try_from(starts.checked_sub(OFTEN + 1)?).unwrap_or(u32::MAX);
+    Some(
+        RETRY_MIN
+            .saturating_mul(2u32.saturating_pow(over))
+            .min(OFTEN_MAX),
+    )
+}
 
 /// How long an account that was just added raises no notifications.
 const QUIET: Duration = Duration::from_secs(30);
@@ -137,6 +154,9 @@ impl Account {
             )
             .await?;
 
+        // Before the first sync.
+        let updates = client.subscribe_to_all_room_updates();
+        let had = crate::rooms::known(&client).await;
         let (commands, received) = mpsc::channel(4);
         let sync = tokio::spawn(keep_syncing(
             service,
@@ -190,9 +210,7 @@ impl Account {
             user_id.clone(),
             new,
         ));
-        // Listening before the first sync.
-        let updates = client.subscribe_to_all_room_updates();
-        tasks.spawn(crate::rooms::fill_gaps(client.clone(), pages, updates));
+        tasks.spawn(crate::rooms::fill_gaps(client.clone(), pages, updates, had));
         let quiet = if new { QUIET } else { Duration::ZERO };
         tasks.spawn(list.clone().follow(
             client.clone(),
@@ -348,10 +366,17 @@ async fn keep_syncing(
     let mut retry = RETRY_MIN;
     let mut retry_at = None;
     let mut was_connected = false;
+    // When the sync started without being asked to here.
+    let mut starts: VecDeque<tokio::time::Instant> = VecDeque::new();
+    let mut asked = true;
+    let mut braking = false;
     service.start().await;
     loop {
         let sync_state = sync_states.get();
-        let status = Status::of(&sync_state, &list_states.get());
+        let mut status = Status::of(&sync_state, &list_states.get());
+        if braking {
+            status = Status::new(state::OFFLINE, "syncing keeps failing");
+        }
         let connected = status.state == state::CONNECTED;
         if connected {
             retry = RETRY_MIN;
@@ -368,7 +393,7 @@ async fn keep_syncing(
                 retry_at = Some(tokio::time::Instant::now() + retry);
                 retry = (retry * 2).min(RETRY_MAX);
             }
-        } else {
+        } else if !braking {
             retry_at = None;
         }
         announce(&bus, &path, status).await;
@@ -376,19 +401,38 @@ async fn keep_syncing(
         let wait = retry_at.unwrap_or_else(tokio::time::Instant::now);
         tokio::select! {
             command = commands.recv() => match command {
+                // Phones wake often: that mustn't get around the brake.
+                Some(Command::Restart) if braking => {}
                 Some(Command::Restart) => {
                     stop_service(&service).await;
+                    asked = true;
                     service.start().await;
                 }
                 Some(Command::Stop) | None => {
                     stop_service(&service).await;
+                    // Renewed a moment ago, maybe. The old ones may not be
+                    // used again: the server would end the session.
+                    keep_session(&shared, &client, &mut stored).await;
                     return;
                 }
             },
-            _ = sync_states.next() => {}
+            Some(now) = sync_states.next() => {
+                if matches!(now, SyncState::Running) && !std::mem::take(&mut asked) {
+                    let time = tokio::time::Instant::now();
+                    starts.push_back(time);
+                    starts.retain(|t| time - *t < OFTEN_IN);
+                    if let Some(wait) = brake(starts.len()) {
+                        tracing::warn!(account = %path, ?wait, "syncing keeps failing");
+                        stop_service(&service).await;
+                        retry_at = Some(tokio::time::Instant::now() + wait);
+                        braking = true;
+                    }
+                }
+            }
             _ = list_states.next() => {}
             () = tokio::time::sleep_until(wait), if retry_at.is_some() => {
                 retry_at = None;
+                braking = false;
                 service.start().await;
             }
             change = session.recv() => match change {
@@ -403,16 +447,21 @@ async fn keep_syncing(
                 }
                 // The old tokens stop working soon: keep the new ones.
                 Ok(SessionChange::TokensRefreshed) | Err(RecvError::Lagged(_)) => {
-                    if let Some(session) = Session::of(&client) {
-                        stored.session = session;
-                        if let Err(e) = shared.secrets.save(&stored).await {
-                            tracing::error!("could not save the new session: {e:#}");
-                        }
-                    }
+                    keep_session(&shared, &client, &mut stored).await;
                 }
                 // The client is gone, and the account with it.
                 Err(RecvError::Closed) => return,
             },
+        }
+    }
+}
+
+/// Saves the account's current tokens.
+async fn keep_session(shared: &Shared, client: &Client, stored: &mut StoredAccount) {
+    if let Some(session) = Session::of(client) {
+        stored.session = session;
+        if let Err(e) = shared.secrets.save(stored).await {
+            tracing::error!("could not save the new session: {e:#}");
         }
     }
 }
@@ -874,5 +923,19 @@ impl AccountInterface {
     #[zbus(property)]
     fn api_version(&self) -> u32 {
         ACCOUNT_API_VERSION
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brakes_harder() {
+        assert_eq!(brake(0), None);
+        assert_eq!(brake(OFTEN), None);
+        assert_eq!(brake(OFTEN + 1), Some(RETRY_MIN));
+        assert_eq!(brake(OFTEN + 2), Some(RETRY_MIN * 2));
+        assert_eq!(brake(OFTEN + 100), Some(OFTEN_MAX));
     }
 }

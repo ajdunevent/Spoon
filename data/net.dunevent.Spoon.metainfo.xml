@@ -56,6 +56,16 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.6" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Spoon can no longer run twice on the same data, which could use up the battery and mobile data, and sign you out</li>
+          <li>If syncing keeps failing, Spoon waits longer each time before it tries again</li>
+          <li>Busy rooms with many unread messages use far less data</li>
+          <li>A renewed sign-in is always saved when Spoon closes</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-29">
       <description>
         <ul>

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Spoon\n"
 "Report-Msgid-Bugs-To: https://dev.dunevent.net/aj/Spoon/issues\n"
-"POT-Creation-Date: 2026-12-29 19:10-0600\n"
+"POT-Creation-Date: 2026-12-29 21:39-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,15 +18,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: crates/spoon-daemon/src/account.rs:549
+#: crates/spoon-daemon/src/account.rs:598
 msgid "Another account has this color, or one that looks almost the same"
 msgstr ""
 
-#: crates/spoon-daemon/src/account.rs:566
+#: crates/spoon-daemon/src/account.rs:615
 msgid "Another account has this icon"
 msgstr ""
 
-#: crates/spoon-daemon/src/account.rs:822
+#: crates/spoon-daemon/src/account.rs:871
 #: crates/spoon-daemon/src/encryption.rs:599
 msgid "That’s not the password"
 msgstr ""
@@ -55,7 +55,7 @@ msgstr ""
 msgid "The sign-in took too long"
 msgstr ""
 
-#: crates/spoon-daemon/src/daemon.rs:266 crates/spoon-daemon/src/rooms.rs:1412
+#: crates/spoon-daemon/src/daemon.rs:266 crates/spoon-daemon/src/rooms.rs:1483
 msgid "Not a Matrix ID, like @user:example.org"
 msgstr ""
 
@@ -446,16 +446,16 @@ msgid ""
 "as it is by turning that off in Preferences."
 msgstr ""
 
-#: crates/spoon-daemon/src/rooms.rs:453
+#: crates/spoon-daemon/src/rooms.rs:456
 msgid "You"
 msgstr ""
 
-#: crates/spoon-daemon/src/rooms.rs:1127
+#: crates/spoon-daemon/src/rooms.rs:1198
 msgid "Not a server’s name"
 msgstr ""
 
-#: crates/spoon-daemon/src/rooms.rs:1165 crates/spoon-daemon/src/rooms.rs:1197
-#: crates/spoon-daemon/src/rooms.rs:1211 crates/spoon-daemon/src/rules.rs:182
+#: crates/spoon-daemon/src/rooms.rs:1236 crates/spoon-daemon/src/rooms.rs:1268
+#: crates/spoon-daemon/src/rooms.rs:1282 crates/spoon-daemon/src/rules.rs:182
 msgid "Not a room address, like #room:example.org"
 msgstr ""
 

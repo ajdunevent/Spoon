@@ -80,10 +80,17 @@ async fn main() -> anyhow::Result<()> {
         .mode(0o700)
         .create(&dir)
         .with_context(|| format!("creating {}", dir.display()))?;
-    let lock = std::fs::File::create(dir.join("daemon.lock"))?;
+    // Both the folder itself and a file in it, which is what versions before
+    // 0.1.6 look at. Two daemons on the same data break its database, download
+    // the same again and again, and lose the sign-in: a file that can be
+    // deleted isn't enough.
+    let lock = (
+        std::fs::File::open(&dir)?,
+        std::fs::File::create(dir.join("daemon.lock"))?,
+    );
     // A daemon that just quit may still be letting go: give it the time it has.
     let mut tries = 0;
-    while lock.try_lock().is_err() {
+    while lock.0.try_lock().is_err() || lock.1.try_lock().is_err() {
         tries += 1;
         if tries > 200 {
             tracing::info!("another Spoon daemon has this data open; leaving it to that one");

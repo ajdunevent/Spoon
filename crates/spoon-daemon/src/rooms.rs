@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use futures_util::StreamExt;
 use matrix_sdk::deserialized_responses::{SyncOrStrippedState, TimelineEvent};
+use matrix_sdk::latest_events::LatestEventValue as LatestEvent;
 use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::ServerName;
 use matrix_sdk::ruma::api::client::directory::get_public_rooms_filtered::v3::Request as PublicRooms;
@@ -33,11 +34,13 @@ use matrix_sdk::ruma::matrix_uri::MatrixId;
 use matrix_sdk::ruma::room::RoomType;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
-    EventId, MatrixToUri, MatrixUri, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId,
-    RoomId, UserId,
+    EventId, MatrixToUri, MatrixUri, OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId,
+    OwnedServerName, OwnedUserId, RoomId, UserId,
 };
 use matrix_sdk::sync::RoomUpdates;
-use matrix_sdk::{Client, ComposerDraft, ComposerDraftType, EncryptionState, Room, RoomState};
+use matrix_sdk::{
+    BaseRoom, Client, ComposerDraft, ComposerDraftType, EncryptionState, Room, RoomState,
+};
 use matrix_sdk_ui::room_list_service::RoomListService;
 use matrix_sdk_ui::spaces::SpaceService;
 use matrix_sdk_ui::spaces::room_list::{SpaceRoomList, SpaceRoomListPaginationState};
@@ -723,11 +726,37 @@ impl Pages {
     }
 }
 
-/// After a while away, the server sends only the newest messages of a room.
-/// Loads the ones from there back to the last one the user has read, so that all
-/// of them are counted.
-pub async fn fill_gaps(client: Client, pages: Pages, mut updates: Receiver<RoomUpdates>) {
+/// The newest message known of each room, or one shortly before it.
+pub type Known = HashMap<OwnedRoomId, OwnedEventId>;
+
+pub async fn known(client: &Client) -> Known {
+    let mut all = Known::new();
+    for room in client.joined_rooms() {
+        // As it's kept, not the timeline's own by the same name.
+        let base: &BaseRoom = &room;
+        if let LatestEvent::Remote(event) = base.latest_event()
+            && let Some(id) = event.event_id()
+        {
+            all.insert(room.room_id().to_owned(), id.to_owned());
+        }
+    }
+    all
+}
+
+/// After a while away, the server sends only the newest messages of a room;
+/// for one that isn't open, only the very last. Loads the others back to those
+/// that were here before, so that all of them are counted.
+///
+/// `had`: the newest that were here before the first sync.
+pub async fn fill_gaps(
+    client: Client,
+    pages: Pages,
+    mut updates: Receiver<RoomUpdates>,
+    mut had: Known,
+) {
     let few = Arc::new(tokio::sync::Semaphore::new(3));
+    // Rooms where that went wrong: the gap is still there.
+    let gaps = Arc::new(Mutex::new(BTreeSet::new()));
     let mut tasks = tokio::task::JoinSet::new();
     loop {
         let update = match updates.recv().await {
@@ -737,22 +766,32 @@ pub async fn fill_gaps(client: Client, pages: Pages, mut updates: Receiver<RoomU
         };
         while tasks.try_join_next().is_some() {}
         for (id, room) in update.joined {
+            let last = room.timeline.events.iter().rev().find_map(|e| e.event_id());
+            let before = match last {
+                Some(last) => had.insert(id.clone(), last.to_owned()),
+                None => had.get(&id).cloned(),
+            };
             if !room.timeline.limited {
                 continue;
             }
+            let before = before.filter(|_| !gaps.lock().unwrap().remove(&id));
             let (client, few, page) = (client.clone(), few.clone(), pages.of(&id));
+            let gaps = gaps.clone();
             tasks.spawn(async move {
                 let _turn = few.acquire().await;
-                if let Err(e) = fill_gap(&client, &id, &page).await {
+                if let Err(e) = fill_gap(&client, &id, &page, before.as_deref()).await {
                     tracing::info!(room = %id, "could not load what came meanwhile: {e:#}");
+                    gaps.lock().unwrap().insert(id);
                 }
             });
         }
     }
 }
 
-/// How often to ask for 100 messages more, at most.
+/// How often to ask for more messages, at most.
 const GAP_PAGES: usize = 10;
+/// How many, at first and at most. Mostly there are only a few.
+const GAP_PAGE: (u16, u16) = (10, 100);
 /// And how far to look for something to show in the list.
 const PREVIEW_PAGES: usize = 3;
 
@@ -771,14 +810,20 @@ fn has_preview(event: &TimelineEvent) -> bool {
     )
 }
 
-async fn fill_gap(client: &Client, id: &RoomId, page: &Page) -> anyhow::Result<()> {
+/// `before`: the newest one that was here before.
+async fn fill_gap(
+    client: &Client,
+    id: &RoomId,
+    page: &Page,
+    before: Option<&EventId>,
+) -> anyhow::Result<()> {
     let room = client.get_room(id).context("there is no such room")?;
     let me = client.user_id().context("not signed in")?;
     let caches = client.event_cache().context("no messages are kept")?;
     let (cache, _drop) = caches.room(id).await?;
-    // Only votes, reactions or the like may have come: back to something to
-    // show in the list, if it's near.
-    let mut shows = cache.events().await?.iter().any(has_preview);
+    // In a room that's new here, only votes, reactions or the like may have
+    // come: back to something to show in the list, if it's near.
+    let mut shows = before.is_some() || cache.events().await?.iter().any(has_preview);
     for _ in 0..PREVIEW_PAGES {
         if shows {
             break;
@@ -792,18 +837,44 @@ async fn fill_gap(client: &Client, id: &RoomId, page: &Page) -> anyhow::Result<(
     let Some(read) = crate::room::last_receipt(&room, me).await else {
         return Ok(());
     };
-    let mut there = cache
-        .events()
-        .await?
-        .iter()
-        .any(|e| e.event_id() == Some(&read));
-    for _ in 0..GAP_PAGES {
-        if there {
-            break;
-        }
+    // Someone far behind in a busy room doesn't get there. Then it's as far as
+    // it went the first time, which is kept here: going on from there would
+    // download older and older messages whenever a few new ones come.
+    let key = format!("net.dunevent.Spoon.oldest.{id}").into_bytes();
+    let store = client.state_store();
+    let oldest = store.get_custom_value(&key).await?;
+    let oldest = oldest.and_then(|id| EventId::parse(String::from_utf8(id).ok()?).ok());
+    let oldest = match oldest {
+        Some(id) if cache.find_event(&id).await?.is_some() => Some(id),
+        _ => None,
+    };
+    let is = |event: &TimelineEvent, id: Option<&EventId>| id.is_some() && event.event_id() == id;
+    let ends = |e: &TimelineEvent| is(e, Some(&read)) || is(e, oldest.as_deref());
+    let events = cache.events().await?;
+    let mut there = events.iter().any(ends);
+    // Whether the rest is here already.
+    let mut met = oldest.is_some() && events.iter().any(|e| is(e, before));
+    let (mut count, mut asked) = (GAP_PAGE.0, 0);
+    while !there && (met || asked < GAP_PAGES) {
         let _page = page.lock().await;
-        let got = cache.pagination().run_backwards_once(100).await?;
-        there = got.reached_start || got.events.iter().any(|e| e.event_id() == Some(&read));
+        let got = cache.pagination().run_backwards_once(count).await?;
+        there = got.reached_start || got.events.iter().any(ends);
+        met |= oldest.is_some() && got.events.iter().any(|e| is(e, before));
+        asked += 1;
+        // The second one often only finds that there is no gap any more.
+        if asked > 1 {
+            count = count.saturating_mul(3).min(GAP_PAGE.1);
+        }
+    }
+    if !there
+        && let Some(first) = cache
+            .events()
+            .await?
+            .iter()
+            .find_map(TimelineEvent::event_id)
+    {
+        let first = first.as_str().as_bytes().to_vec();
+        store.set_custom_value_no_read(&key, first).await?;
     }
     Ok(())
 }
