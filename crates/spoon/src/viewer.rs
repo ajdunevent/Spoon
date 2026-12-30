@@ -228,28 +228,33 @@ impl Shown {
             Some(gtk::NamedAction::new("window.close")),
         ));
         own.add_controller(keys);
-        // It isn't there without the other.
-        let weak = own.downgrade();
-        window.window.connect_destroy(move |_| {
-            if let Some(own) = weak.upgrade() {
-                own.destroy();
-            }
-        });
         let this = Rc::new(Self {
             window: own.clone(),
             toasts,
             closed: RefCell::default(),
         });
-        let (weak, shown) = (Rc::downgrade(window), Rc::downgrade(&this));
-        own.connect_destroy(move |_| {
-            if let Some(shown) = shown.upgrade() {
+        // Not when it's destroyed: it isn't while it's held here, and shown
+        // again after closing, it couldn't be closed any more.
+        let weak = Rc::downgrade(window);
+        own.connect_close_request(move |_| {
+            if let Some(shown) = weak.upgrade().and_then(|w| w.viewer.take()) {
                 shown.clear();
             }
-            if let Some(window) = weak.upgrade() {
-                window.viewer.take();
-            }
+            glib::Propagation::Proceed
         });
         this
+    }
+
+    /// It isn't there without the other window.
+    pub fn close_with(window: &Rc<Window>) {
+        let weak = Rc::downgrade(window);
+        window.window.connect_close_request(move |_| {
+            if let Some(shown) = weak.upgrade().and_then(|w| w.viewer.take()) {
+                shown.clear();
+                shown.window.destroy();
+            }
+            glib::Propagation::Proceed
+        });
     }
 
     /// What was shown stops, and goes.

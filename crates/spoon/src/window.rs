@@ -860,6 +860,7 @@ impl Window {
                 }
             }
         });
+        Shown::close_with(&this);
         let weak = Rc::downgrade(&this);
         glib::spawn_future_local(async move {
             if let Some(this) = weak.upgrade() {

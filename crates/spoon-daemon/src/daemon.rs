@@ -79,6 +79,13 @@ impl Accounts {
         }
     }
 
+    /// For those where syncing kept failing.
+    pub async fn try_now(&self) {
+        for account in &*self.running.lock().await {
+            account.try_now();
+        }
+    }
+
     /// Whether a restart now would interrupt a sign-in, a verification or
     /// something being sent.
     pub async fn busy(&self) -> bool {

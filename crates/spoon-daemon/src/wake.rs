@@ -39,6 +39,28 @@ pub async fn watch(accounts: Arc<Accounts>) {
     }
 }
 
+/// Tries again on another network, if syncing kept failing. Being offline is
+/// something else, which the SDK sees to.
+pub async fn watch_network(bus: zbus::Connection, accounts: Arc<Accounts>) {
+    let run = async {
+        let network = zbus::Proxy::new(
+            &bus,
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.NetworkMonitor",
+        )
+        .await?;
+        let mut changes = network.receive_signal("changed").await?;
+        while changes.next().await.is_some() {
+            accounts.try_now().await;
+        }
+        zbus::Result::Ok(())
+    };
+    if let Err(e) = run.await {
+        tracing::debug!("not watching the network: {e}");
+    }
+}
+
 /// One line about the accounts' states and the unread messages.
 fn status_line(states: &[&str], unread: u64) -> String {
     let connected = states.contains(&state::CONNECTED);

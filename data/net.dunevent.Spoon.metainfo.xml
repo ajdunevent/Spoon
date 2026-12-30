@@ -56,6 +56,15 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.7" date="2026-12-29">
+      <description>
+        <ul>
+          <li>The window for pictures and videos closes every time, not only the first</li>
+          <li>Editing or pasting a long message no longer scrolls past its end</li>
+          <li>If syncing keeps failing, Spoon waits longer before it tries again, up to 21 minutes, or until you open it</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-29">
       <description>
         <ul>

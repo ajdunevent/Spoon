@@ -4726,7 +4726,7 @@ dependencies = [
 
 [[package]]
 name = "spoon"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -4754,7 +4754,7 @@ dependencies = [
 
 [[package]]
 name = "spoon-call"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "spoon-daemon"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4812,7 +4812,7 @@ dependencies = [
 
 [[package]]
 name = "spoon-dbus"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "serde",
  "zbus 5.19.0",

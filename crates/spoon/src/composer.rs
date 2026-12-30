@@ -391,7 +391,24 @@ fn fit(view: &gtk::TextView, scroller: &gtk::ScrolledWindow, lines: i32) {
     }
     scroller.set_vscrollbar_policy(policy);
     if natural > most {
-        view.scroll_mark_onscreen(&view.buffer().get_insert());
+        // Once it has grown. A scroll that begins before that keeps the text
+        // view from noticing its new height: it goes past the end of the text.
+        let place = scroller.vadjustment();
+        let frames = Cell::new(0);
+        view.add_tick_callback(move |view, _| {
+            frames.set(frames.get() + 1);
+            let grown = place.page_size() + 1.0 >= f64::from(most);
+            if frames.get() < 2 || (!grown && frames.get() < 60) {
+                // After pasting, it already scrolls by itself. It looks at
+                // its height again once told to.
+                if frames.get() > 1 {
+                    view.queue_allocate();
+                }
+                return glib::ControlFlow::Continue;
+            }
+            view.scroll_mark_onscreen(&view.buffer().get_insert());
+            glib::ControlFlow::Break
+        });
     } else {
         scroller.vadjustment().set_value(0.0);
     }

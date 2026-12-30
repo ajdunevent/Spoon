@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Spoon\n"
 "Report-Msgid-Bugs-To: https://dev.dunevent.net/aj/Spoon/issues\n"
-"POT-Creation-Date: 2026-12-29 21:39-0600\n"
+"POT-Creation-Date: 2026-12-29 22:55-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,15 +18,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: crates/spoon-daemon/src/account.rs:598
+#: crates/spoon-daemon/src/account.rs:635
 msgid "Another account has this color, or one that looks almost the same"
 msgstr ""
 
-#: crates/spoon-daemon/src/account.rs:615
+#: crates/spoon-daemon/src/account.rs:652
 msgid "Another account has this icon"
 msgstr ""
 
-#: crates/spoon-daemon/src/account.rs:871
+#: crates/spoon-daemon/src/account.rs:908
 #: crates/spoon-daemon/src/encryption.rs:599
 msgid "That’s not the password"
 msgstr ""
@@ -43,23 +43,23 @@ msgstr ""
 msgid "The server for calls refused"
 msgstr ""
 
-#: crates/spoon-daemon/src/daemon.rs:110
+#: crates/spoon-daemon/src/daemon.rs:117
 msgid "{user} is already added"
 msgstr ""
 
-#: crates/spoon-daemon/src/daemon.rs:161
+#: crates/spoon-daemon/src/daemon.rs:168
 msgid "This can’t be changed during a call"
 msgstr ""
 
-#: crates/spoon-daemon/src/daemon.rs:203
+#: crates/spoon-daemon/src/daemon.rs:210
 msgid "The sign-in took too long"
 msgstr ""
 
-#: crates/spoon-daemon/src/daemon.rs:266 crates/spoon-daemon/src/rooms.rs:1483
+#: crates/spoon-daemon/src/daemon.rs:273 crates/spoon-daemon/src/rooms.rs:1483
 msgid "Not a Matrix ID, like @user:example.org"
 msgstr ""
 
-#: crates/spoon-daemon/src/daemon.rs:293
+#: crates/spoon-daemon/src/daemon.rs:300
 msgid "This server only takes passwords"
 msgstr ""
 
@@ -471,25 +471,25 @@ msgstr ""
 msgid "The keyring, where sign-ins are kept, wasn’t unlocked"
 msgstr ""
 
-#: crates/spoon-daemon/src/wake.rs:46
+#: crates/spoon-daemon/src/wake.rs:68
 msgid "No accounts"
 msgstr ""
 
-#: crates/spoon-daemon/src/wake.rs:50 crates/spoon/src/call.rs:363
+#: crates/spoon-daemon/src/wake.rs:72 crates/spoon/src/call.rs:363
 #: crates/spoon/src/call.rs:1087 crates/spoon/src/call.rs:1089
-#: crates/spoon/src/prefs.rs:360 crates/spoon/src/window.rs:1427
+#: crates/spoon/src/prefs.rs:360 crates/spoon/src/window.rs:1428
 msgid "Connecting…"
 msgstr ""
 
-#: crates/spoon-daemon/src/wake.rs:52
+#: crates/spoon-daemon/src/wake.rs:74
 msgid "Can’t connect"
 msgstr ""
 
-#: crates/spoon-daemon/src/wake.rs:56 crates/spoon/src/prefs.rs:359
+#: crates/spoon-daemon/src/wake.rs:78 crates/spoon/src/prefs.rs:359
 msgid "Connected"
 msgstr ""
 
-#: crates/spoon-daemon/src/wake.rs:59
+#: crates/spoon-daemon/src/wake.rs:81
 msgid "{count} unread message"
 msgid_plural "{count} unread messages"
 msgstr[0] ""
@@ -540,7 +540,7 @@ msgstr ""
 msgid "Not allowed to start at login. See Settings → Apps"
 msgstr ""
 
-#: crates/spoon/src/call.rs:218 crates/spoon/src/window.rs:2273
+#: crates/spoon/src/call.rs:218 crates/spoon/src/window.rs:2274
 msgid "Muted"
 msgstr ""
 
@@ -863,7 +863,7 @@ msgstr ""
 msgid "More…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:535 crates/spoon/src/window.rs:2279
+#: crates/spoon/src/chat.rs:535 crates/spoon/src/window.rs:2280
 msgid "Call in progress"
 msgstr ""
 
@@ -1037,7 +1037,7 @@ msgid "Voice Message"
 msgstr ""
 
 #: crates/spoon/src/chat.rs:3126 crates/spoon/src/chat.rs:3450
-#: crates/spoon/src/viewer.rs:345
+#: crates/spoon/src/viewer.rs:350
 msgid "Save As…"
 msgstr ""
 
@@ -1383,7 +1383,7 @@ msgid "Notify everyone here"
 msgstr ""
 
 #: crates/spoon/src/composer.rs:65 crates/spoon/src/typing.rs:169
-#: crates/spoon/src/window.rs:2298
+#: crates/spoon/src/window.rs:2299
 msgid "Typing…"
 msgstr ""
 
@@ -1432,7 +1432,7 @@ msgstr ""
 msgid "Notifications"
 msgstr ""
 
-#: crates/spoon/src/details.rs:179 crates/spoon/src/window.rs:2274
+#: crates/spoon/src/details.rs:179 crates/spoon/src/window.rs:2275
 msgid "Favorite"
 msgstr ""
 
@@ -2887,7 +2887,7 @@ msgstr ""
 msgid "Anyone can send one, with any picture"
 msgstr ""
 
-#: crates/spoon/src/prefs.rs:361 crates/spoon/src/window.rs:1426
+#: crates/spoon/src/prefs.rs:361 crates/spoon/src/window.rs:1427
 msgid "Offline"
 msgstr ""
 
@@ -3396,15 +3396,15 @@ msgstr ""
 msgid "Check that your other device shows the same ones, in the same order."
 msgstr ""
 
-#: crates/spoon/src/viewer.rs:295
+#: crates/spoon/src/viewer.rs:300
 msgid "Back"
 msgstr ""
 
-#: crates/spoon/src/viewer.rs:326
+#: crates/spoon/src/viewer.rs:331
 msgid "Downloading…"
 msgstr ""
 
-#: crates/spoon/src/viewer.rs:335
+#: crates/spoon/src/viewer.rs:340
 msgid "Saved"
 msgstr ""
 
@@ -3440,7 +3440,7 @@ msgstr ""
 msgid "Start one with the + button."
 msgstr ""
 
-#: crates/spoon/src/window.rs:326 crates/spoon/src/window.rs:2057
+#: crates/spoon/src/window.rs:326 crates/spoon/src/window.rs:2058
 msgid "No Chats Found"
 msgstr ""
 
@@ -3516,114 +3516,114 @@ msgstr ""
 msgid "Spaces"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1116
+#: crates/spoon/src/window.rs:1117
 msgid "Can’t Reach the Spoon Service"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1429
+#: crates/spoon/src/window.rs:1430
 msgid "Signed out by the server: remove the account and sign in again"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1436
+#: crates/spoon/src/window.rs:1437
 msgid "{account}: {problem}"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1546
+#: crates/spoon/src/window.rs:1547
 msgid "The call in {room} is over"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1619
+#: crates/spoon/src/window.rs:1620
 msgid "Everywhere"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1634
+#: crates/spoon/src/window.rs:1635
 msgid "_Rooms in This Space…"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1635
+#: crates/spoon/src/window.rs:1636
 msgid "Space _Details…"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1636
+#: crates/spoon/src/window.rs:1637
 msgid "_Leave This Space…"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1656
+#: crates/spoon/src/window.rs:1657
 msgid "{n} Account"
 msgid_plural "{n} Accounts"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/spoon/src/window.rs:1897
+#: crates/spoon/src/window.rs:1898
 msgid "Mark as _Read"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1899
+#: crates/spoon/src/window.rs:1900
 msgid "Mark as _Unread"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1903
+#: crates/spoon/src/window.rs:1904
 msgid "Remove From _Favorites"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1905
+#: crates/spoon/src/window.rs:1906
 msgid "Add to _Favorites"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1910
+#: crates/spoon/src/window.rs:1911
 msgid "_Normal Priority"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1912
+#: crates/spoon/src/window.rs:1913
 msgid "_Low Priority"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1916
+#: crates/spoon/src/window.rs:1917
 msgid "Un_mute"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1918
+#: crates/spoon/src/window.rs:1919
 msgid "_Mute"
 msgstr ""
 
-#: crates/spoon/src/window.rs:1924
+#: crates/spoon/src/window.rs:1925
 msgid "L_eave…"
 msgstr ""
 
-#: crates/spoon/src/window.rs:2055
+#: crates/spoon/src/window.rs:2056
 msgid "No Unread Chats"
 msgstr ""
 
-#: crates/spoon/src/window.rs:2056
+#: crates/spoon/src/window.rs:2057
 msgid "No Favorites"
 msgstr ""
 
-#: crates/spoon/src/window.rs:2086
+#: crates/spoon/src/window.rs:2087
 msgid "Spoon can’t open this link"
 msgstr ""
 
-#: crates/spoon/src/window.rs:2378
+#: crates/spoon/src/window.rs:2379
 msgid "Invitation"
 msgstr ""
 
-#: crates/spoon/src/window.rs:2380
+#: crates/spoon/src/window.rs:2381
 msgid "Asked to join"
 msgstr ""
 
-#: crates/spoon/src/window.rs:2384
+#: crates/spoon/src/window.rs:2385
 msgid "a file"
 msgstr ""
 
-#: crates/spoon/src/window.rs:2386
+#: crates/spoon/src/window.rs:2387
 msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/spoon/src/window.rs:2398
+#: crates/spoon/src/window.rs:2399
 msgid "{who}: {message}"
 msgstr ""
 
-#: crates/spoon/src/window.rs:2404
+#: crates/spoon/src/window.rs:2405
 msgid "Draft:"
 msgstr ""

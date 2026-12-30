@@ -157,6 +157,7 @@ async fn main() -> anyhow::Result<()> {
     };
     server.at(ROOT_PATH, root).await?;
     tokio::spawn(wake::watch(accounts.clone()));
+    tokio::spawn(wake::watch_network(connection.clone(), accounts.clone()));
     tokio::spawn(update::watch(connection.clone(), accounts.clone(), present));
     tokio::spawn(wake::keep_status(connection.clone(), accounts.clone()));
     // Without Run in Background, closing the window ends the daemon too.

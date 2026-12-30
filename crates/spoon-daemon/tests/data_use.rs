@@ -195,7 +195,7 @@ async fn syncing_keeps_failing() {
     tokio::time::sleep(Duration::from_secs(30)).await;
     let (_, _, syncs) = meter.take();
     println!("{syncs} syncs");
-    assert!(syncs < 60, "{syncs}");
+    assert!(syncs < 40, "{syncs}");
     meter.refusing.store(false, Ordering::Relaxed);
     // It goes on by itself.
     let account = spoon.account(&path).await;

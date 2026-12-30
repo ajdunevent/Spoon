@@ -44,19 +44,35 @@ const RETRY_MAX: Duration = Duration::from_secs(300);
 /// The SDK starts a failed sync again by itself, at once if the server can be
 /// reached. If it fails for another reason, that would go on for ever, and use
 /// up the battery and mobile data. More often than this in [`OFTEN_IN`], it
-/// has to wait, longer each time.
+/// has to wait.
 const OFTEN: usize = 8;
 const OFTEN_IN: Duration = Duration::from_secs(600);
-const OFTEN_MAX: Duration = Duration::from_secs(120);
+/// How long, in minutes. Then the last one, until it has worked for
+/// [`OFTEN_IN`].
+const WAITS: [u64; 8] = [1, 1, 2, 3, 5, 8, 13, 21];
+/// Opening a window or another network ends a wait, but not more often.
+const SOONEST: Duration = Duration::from_secs(60);
 
-/// How long to wait after so many starts in [`OFTEN_IN`].
-fn brake(starts: usize) -> Option<Duration> {
-    let over = u32::try_from(starts.checked_sub(OFTEN + 1)?).unwrap_or(u32::MAX);
-    Some(
-        RETRY_MIN
-            .saturating_mul(2u32.saturating_pow(over))
-            .min(OFTEN_MAX),
-    )
+#[derive(Default)]
+struct Brake {
+    /// When the sync started without being asked to here.
+    starts: VecDeque<Instant>,
+    /// How many waits there were.
+    waits: usize,
+}
+
+impl Brake {
+    /// It failed, and started by itself. How long to wait instead, if at all.
+    fn started(&mut self, now: Instant) -> Option<Duration> {
+        self.starts.push_back(now);
+        self.starts.retain(|t| now - *t < OFTEN_IN);
+        if self.waits == 0 && self.starts.len() <= OFTEN {
+            return None;
+        }
+        let minutes = WAITS[self.waits.min(WAITS.len() - 1)];
+        self.waits += 1;
+        Some(Duration::from_secs(minutes * 60))
+    }
 }
 
 /// How long an account that was just added raises no notifications.
@@ -74,6 +90,8 @@ pub struct Shared {
 enum Command {
     /// The connection may have died without anyone noticing.
     Restart,
+    /// Syncing kept failing, and may work now.
+    TryNow,
     Stop,
 }
 
@@ -221,9 +239,12 @@ impl Account {
         {
             let (bus, open, calls) = (bus.clone(), open.clone(), calls.clone());
             let mut window = shared.activity.window();
+            let opened = commands.clone();
             tasks.spawn(async move {
                 while window.changed().await.is_ok() {
-                    if !*window.borrow_and_update() {
+                    if *window.borrow_and_update() {
+                        let _ = opened.try_send(Command::TryNow);
+                    } else {
                         call::leave_all(&calls).await;
                         close_all(&bus, &open).await;
                     }
@@ -262,6 +283,10 @@ impl Account {
 
     pub fn restart_sync(&self) {
         let _ = self.commands.try_send(Command::Restart);
+    }
+
+    pub fn try_now(&self) {
+        let _ = self.commands.try_send(Command::TryNow);
     }
 
     pub async fn withdraw_notifications(&self) {
@@ -366,10 +391,12 @@ async fn keep_syncing(
     let mut retry = RETRY_MIN;
     let mut retry_at = None;
     let mut was_connected = false;
-    // When the sync started without being asked to here.
-    let mut starts: VecDeque<tokio::time::Instant> = VecDeque::new();
+    let mut brake = Brake::default();
     let mut asked = true;
     let mut braking = false;
+    let mut tried = Instant::now();
+    // Since when it works.
+    let mut works = None;
     service.start().await;
     loop {
         let sync_state = sync_states.get();
@@ -387,6 +414,7 @@ async fn keep_syncing(
             client.send_queue().enable_upload_progress(true);
         }
         was_connected = connected;
+        works = connected.then(|| works.unwrap_or_else(Instant::now));
         if matches!(sync_state, SyncState::Error(_) | SyncState::Terminated) {
             if retry_at.is_none() {
                 tracing::warn!(account = %path, ?retry, "sync stopped: {}", status.error);
@@ -399,10 +427,17 @@ async fn keep_syncing(
         announce(&bus, &path, status).await;
 
         let wait = retry_at.unwrap_or_else(tokio::time::Instant::now);
+        let steady = works.unwrap_or_else(Instant::now) + OFTEN_IN;
         tokio::select! {
             command = commands.recv() => match command {
-                // Phones wake often: that mustn't get around the brake.
-                Some(Command::Restart) if braking => {}
+                Some(Command::Restart | Command::TryNow) if braking => {
+                    // Phones wake often, and move between networks: that
+                    // mustn't get around the brake.
+                    if tried.elapsed() >= SOONEST {
+                        retry_at = Some(tokio::time::Instant::now());
+                    }
+                }
+                Some(Command::TryNow) => {}
                 Some(Command::Restart) => {
                     stop_service(&service).await;
                     asked = true;
@@ -418,10 +453,8 @@ async fn keep_syncing(
             },
             Some(now) = sync_states.next() => {
                 if matches!(now, SyncState::Running) && !std::mem::take(&mut asked) {
-                    let time = tokio::time::Instant::now();
-                    starts.push_back(time);
-                    starts.retain(|t| time - *t < OFTEN_IN);
-                    if let Some(wait) = brake(starts.len()) {
+                    works = None;
+                    if let Some(wait) = brake.started(Instant::now()) {
                         tracing::warn!(account = %path, ?wait, "syncing keeps failing");
                         stop_service(&service).await;
                         retry_at = Some(tokio::time::Instant::now() + wait);
@@ -432,8 +465,12 @@ async fn keep_syncing(
             _ = list_states.next() => {}
             () = tokio::time::sleep_until(wait), if retry_at.is_some() => {
                 retry_at = None;
-                braking = false;
+                tried = Instant::now();
+                asked |= std::mem::take(&mut braking);
                 service.start().await;
+            }
+            () = tokio::time::sleep_until(steady.into()), if brake.waits > 0 && works.is_some() => {
+                brake = Brake::default();
             }
             change = session.recv() => match change {
                 Ok(SessionChange::UnknownToken(_)) => {
@@ -442,7 +479,7 @@ async fn keep_syncing(
                     let status = Status::new(state::SIGNED_OUT, "the server ended the session");
                     announce(&bus, &path, status).await;
                     // Nothing more to do but wait to be removed.
-                    while let Some(Command::Restart) = commands.recv().await {}
+                    while let Some(Command::Restart | Command::TryNow) = commands.recv().await {}
                     return;
                 }
                 // The old tokens stop working soon: keep the new ones.
@@ -931,11 +968,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn brakes_harder() {
-        assert_eq!(brake(0), None);
-        assert_eq!(brake(OFTEN), None);
-        assert_eq!(brake(OFTEN + 1), Some(RETRY_MIN));
-        assert_eq!(brake(OFTEN + 2), Some(RETRY_MIN * 2));
-        assert_eq!(brake(OFTEN + 100), Some(OFTEN_MAX));
+    fn waits_longer() {
+        let (mut brake, start) = (Brake::default(), Instant::now());
+        let mut after = |minutes: u64| {
+            let wait = brake.started(start + Duration::from_secs(minutes * 60));
+            wait.map(|w| w.as_secs() / 60)
+        };
+        // Now and then is fine.
+        for i in 0..20 {
+            assert_eq!(after(i * 2), None);
+        }
+        // Too often.
+        let waits: Vec<_> = (0..14).filter_map(|_| after(40)).collect();
+        assert_eq!(waits, [1, 1, 2, 3, 5, 8, 13, 21, 21, 21]);
+        // Trying less often isn't working.
+        assert_eq!(after(500), Some(21));
     }
 }
