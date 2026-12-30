@@ -2,6 +2,8 @@
 
 mod common;
 
+use matrix_sdk::config::SyncSettings;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
@@ -649,6 +651,112 @@ async fn notifications_come_and_go() {
     .await;
 }
 
+/// A reply counts as a mention, also from apps that don't say it is one, and
+/// never twice.
+#[tokio::test]
+async fn replies_are_mentions() {
+    let Some(url) = server() else { return };
+    other_device(&url, "pia").await;
+    let quin = other_device(&url, "quin").await;
+    let (pia, path) = signed_in(&url, "pia").await;
+    let rooms = pia.rooms(&path).await;
+    let id = rooms
+        .create_room("Replies", "", "", false, vec!["@quin:localhost"], "", false)
+        .await
+        .unwrap();
+    let room_id = matrix_sdk::ruma::RoomId::parse(&id).unwrap();
+    quin.join_room_by_id(&room_id).await.unwrap();
+    pia.wait_room(&path, &room_id, "Quin", |r| number(r, "members") == 2)
+        .await;
+    let room = pia.open(&path, &id).await;
+    room.send("mine", "", &[]).await.unwrap();
+    let mine = wait_message(&room, "mine", |i| text(i, "state") == "sent").await;
+    let mine = text(&mine, "id").to_owned();
+    let say = async |body: &str, to: &str, mentions: bool| {
+        let mut content = serde_json::json!({ "msgtype": "m.text", "body": body });
+        if !to.is_empty() {
+            content["m.relates_to"] = serde_json::json!({ "m.in_reply_to": { "event_id": to } });
+        }
+        let who: &[&str] = if mentions { &["@pia:localhost"] } else { &[] };
+        content["m.mentions"] = serde_json::json!({ "user_ids": who });
+        let request =
+            matrix_sdk::ruma::api::client::message::send_message_event::v3::Request::new_raw(
+                room_id.clone(),
+                body.into(),
+                "m.room.message".into(),
+                matrix_sdk::ruma::serde::Raw::new(&content)
+                    .unwrap()
+                    .cast_unchecked(),
+            );
+        quin.send(request).await.unwrap().event_id.to_string()
+    };
+    // What the room has once that's there and all is counted.
+    let has = async |body: &str, unread: u64, mentions: u64| {
+        pia.wait_room(&path, &room_id, body, |r| {
+            text(r, "preview").ends_with(body)
+                && number(r, "unread") == unread
+                && number(r, "mentions") == mentions
+        })
+        .await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let list = rooms.list_rooms().await.unwrap();
+        let now = find(&list, &room_id).unwrap();
+        assert_eq!(number(now, "unread"), unread, "after {body}");
+        assert_eq!(number(now, "mentions"), mentions, "after {body}");
+    };
+    rooms.set_notify(&id, "mentions").await.unwrap();
+    let theirs = say("one", "", false).await;
+    has("one", 0, 0).await;
+    say("two", &theirs, false).await;
+    has("two", 0, 0).await;
+    say("three", &mine, false).await;
+    has("three", 1, 1).await;
+    say("four", &mine, true).await;
+    has("four", 2, 2).await;
+    let three = wait_message(&room, "three", |_| true).await;
+    assert!(flag(&three, "mention"));
+    room.mark_read("").await.unwrap();
+    has("four", 0, 0).await;
+    say("five", "", false).await;
+    has("five", 0, 0).await;
+
+    // With everything on, it's one all the same.
+    room.mark_read("").await.unwrap();
+    rooms.set_notify(&id, "all").await.unwrap();
+    say("six", &mine, false).await;
+    has("six", 1, 1).await;
+    room.mark_read("").await.unwrap();
+    has("six", 0, 0).await;
+    rooms.set_notify(&id, "mute").await.unwrap();
+    say("seven", &mine, false).await;
+    has("seven", 0, 0).await;
+
+    // A sticker says who it's for, too.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("cat.png");
+    image::RgbImage::new(20, 20).save(&file).unwrap();
+    room.add_picture("", "cat", file.to_str().unwrap())
+        .await
+        .unwrap();
+    let cat = wait_for("the picture", || async {
+        let packs = room.list_own_packs().await.unwrap();
+        packs.first()?.pictures.first().map(|(_, uri)| uri.clone())
+    })
+    .await;
+    room.send_sticker(&cat, &theirs).await.unwrap();
+    let sent = wait_message(&room, "", |i| {
+        i.contains_key("type") && text(i, "type") == "sticker" && text(i, "state") == "sent"
+    })
+    .await;
+    assert_eq!(text(&sent, "reply-to"), theirs);
+    let sent = matrix_sdk::ruma::EventId::parse(text(&sent, "id")).unwrap();
+    let there = quin.get_room(&room_id).unwrap();
+    let event = there.event(&sent, None).await.unwrap();
+    let content = event.raw().get_field::<serde_json::Value>("content");
+    let content = content.unwrap().unwrap();
+    assert_eq!(content["m.mentions"]["user_ids"][0], "@quin:localhost");
+}
+
 /// Only those who may can encrypt a room, and then it is.
 #[tokio::test]
 async fn encrypting_a_room() {
@@ -714,6 +822,80 @@ async fn encrypting_a_room() {
         .await
         .unwrap();
     wait_message(&ours, "oops", |i| text(i, "shield") == "Not encrypted").await;
+}
+
+/// Only verified devices can read what's sent, unless others are let in.
+#[tokio::test]
+async fn unverified_devices_are_left_out() {
+    let Some(url) = server() else { return };
+    other_device(&url, "una").await;
+    // Never verified, unlike the device that signs in after it.
+    let vic_elsewhere = other_device(&url, "vic").await;
+    let (una, una_path) = signed_in(&url, "una").await;
+    let (vic, vic_path) = signed_in(&url, "vic").await;
+    let rooms = una.rooms(&una_path).await;
+    let id = rooms.start_chat("@vic:localhost").await.unwrap();
+    let room_id = matrix_sdk::ruma::RoomId::parse(&id).unwrap();
+    vic.wait_room(&vic_path, &room_id, "the invitation", |_| true)
+        .await;
+    vic.rooms(&vic_path).await.join_room(&id).await.unwrap();
+    una.wait_room(&una_path, &room_id, "Vic to join", |r| {
+        number(r, "members") == 2 && text(r, "encryption") == "encrypted"
+    })
+    .await;
+    let theirs = vic.open(&vic_path, &id).await;
+    // Whether the unverified device can read a message.
+    let reads = async |body: &str| {
+        let got = wait_message(&theirs, body, |_| true).await;
+        let event = matrix_sdk::ruma::EventId::parse(text(&got, "id")).unwrap();
+        // The key comes with a sync of its own.
+        for _ in 0..20 {
+            let now = SyncSettings::new().timeout(Duration::from_millis(100));
+            vic_elsewhere.sync_once(now).await.unwrap();
+            if let Some(room) = vic_elsewhere.get_room(&room_id)
+                && let Ok(event) = room.event(&event, None).await
+                && !event.kind.is_utd()
+            {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    };
+    let account = una.account(&una_path).await;
+    assert!(account.get_verified_only().await.unwrap());
+    let send = async |body: &str| {
+        let ours = una.open(&una_path, &id).await;
+        ours.send(body, "", &[]).await.unwrap();
+        wait_message(&ours, body, |i| text(i, "state") == "sent").await;
+    };
+    send("only for the verified").await;
+    assert!(!reads("only for the verified").await);
+
+    let daemon = una.daemon().await;
+    let started = std::time::Instant::now();
+    daemon.set_verified_only(&una_path, false).await.unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(8),
+        "nothing lingers"
+    );
+    assert!(!account.get_verified_only().await.unwrap());
+    send("for all").await;
+    assert!(reads("for all").await);
+
+    // Not for those who had been let in, either.
+    daemon.set_verified_only(&una_path, true).await.unwrap();
+    send("only for the verified again").await;
+    assert!(!reads("only for the verified again").await);
+
+    // What such a device sends still shows, and that it's from one.
+    let content = RoomMessageEventContent::text_plain("from who knows");
+    let room = vic_elsewhere.get_room(&room_id).unwrap();
+    room.send(content).await.unwrap();
+    let ours = una.open(&una_path, &id).await;
+    wait_message(&ours, "from who knows", |i| flag(i, "unverified")).await;
+    theirs.send("from Vic", "", &[]).await.unwrap();
+    wait_message(&ours, "from Vic", |i| !flag(i, "unverified")).await;
 }
 
 /// Opens where the user left off, however long ago, and goes on from there.

@@ -56,6 +56,20 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.5" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Encrypted messages only go to verified devices. If this device isn’t verified, verify it to keep sending them, or change this in the account’s settings</li>
+          <li>Messages from unverified devices have a red strip that says so</li>
+          <li>Replies to your messages count as mentions, even if the sender’s app doesn’t mark them as such</li>
+          <li>Replying with a sticker mentions the person you reply to</li>
+          <li>Spoon starts again after it was closed from outside the app</li>
+          <li>Tapping several times while a page loads opens it only once</li>
+          <li>Your messages line up whether or not someone’s picture is next to them</li>
+          <li>Dragging on a message always scrolls, and Select in its menu lets you select part of the text</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-12-29">
       <description>
         <ul>

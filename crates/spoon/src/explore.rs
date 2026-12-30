@@ -38,6 +38,15 @@ struct Explorer {
 }
 
 impl Explorer {
+    /// Shows a page over the list. A second click that comes while it slides in
+    /// is still one on the list, and changes nothing.
+    fn push(&self, view: &adw::ToolbarView, title: &str) {
+        let page = self.pages.visible_page().and_then(|p| p.tag());
+        if page.is_some_and(|tag| tag == "list") {
+            self.pages.push(&adw::NavigationPage::new(view, title));
+        }
+    }
+
     /// `account`: the only one it's for, if it is.
     fn new(
         window: &Rc<Window>,
@@ -713,8 +722,7 @@ impl Inside {
                 }
             });
         });
-        this.pages
-            .push(&adw::NavigationPage::new(&view, &gettext("Add Rooms")));
+        this.push(&view, &gettext("Add Rooms"));
     }
 }
 
@@ -922,7 +930,7 @@ fn show_room(this: &Rc<Explorer>, room: &Dict, way: &str) {
             }
         });
     });
-    this.pages.push(&adw::NavigationPage::new(&view, &name));
+    this.push(&view, &name);
     // Not in the message, which would bring up a keyboard on a phone.
     button.grab_focus();
 }

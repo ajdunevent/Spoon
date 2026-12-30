@@ -61,6 +61,8 @@ pub struct Values {
     shown: BTreeSet<String>,
     /// Accounts that offer emoji that are pictures for reactions, by [`alias`].
     picture_reactions: BTreeSet<String>,
+    /// Accounts that send to devices that aren't verified, too, by [`alias`].
+    unverified_devices: BTreeSet<String>,
     /// What tells accounts apart, by [`alias`].
     marks: BTreeMap<String, Mark>,
     /// Chats show their account's color and icon, not only a ring.
@@ -97,6 +99,7 @@ impl Default for Values {
             rooms: BTreeMap::new(),
             shown: BTreeSet::new(),
             picture_reactions: BTreeSet::new(),
+            unverified_devices: BTreeSet::new(),
             marks: BTreeMap::new(),
             badges: false,
         }
@@ -164,6 +167,22 @@ impl Settings {
                 values.picture_reactions.insert(alias(user, ""));
             } else {
                 values.picture_reactions.remove(&alias(user, ""));
+            }
+        });
+    }
+
+    /// Whether only verified devices can read what this account sends.
+    pub fn verified_only(&self, user: &str) -> bool {
+        let values = self.values.lock().unwrap();
+        !values.unverified_devices.contains(&alias(user, ""))
+    }
+
+    pub fn set_verified_only(&self, user: &str, on: bool) {
+        self.change(|values| {
+            if on {
+                values.unverified_devices.remove(&alias(user, ""));
+            } else {
+                values.unverified_devices.insert(alias(user, ""));
             }
         });
     }

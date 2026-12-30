@@ -593,7 +593,8 @@ pub fn banned(chat: &Rc<Chat>, dialog: &adw::PreferencesDialog) {
         return;
     };
     let (chat, dialog) = (chat.clone(), dialog.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens("banned", async move {
         let p = proxy.clone();
         let list = window.try_call(async move { p.list_banned().await });
         let Some(list) = list.await else { return };

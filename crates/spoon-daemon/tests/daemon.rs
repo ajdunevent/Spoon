@@ -266,3 +266,14 @@ async fn signed_out_by_the_server() {
     spoon.daemon().await.remove_account(&path).await.unwrap();
     assert_eq!(spoon.leftovers(), (0, 0));
 }
+
+/// However it ends, its data is there for the next one.
+#[tokio::test]
+async fn nothing_keeps_the_data_locked() {
+    let dir = TestDaemon::start().await.killed().await;
+    let mut spoon = TestDaemon::start_on(dir.clone()).await;
+    // Nobody could reach it any more, and it would stay in the way of others.
+    spoon.cut_off().await;
+    spoon.ended().await;
+    TestDaemon::start_on(dir).await.quit().await;
+}

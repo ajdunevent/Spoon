@@ -23,14 +23,17 @@ const SEARCH: usize = 12;
 /// A space has no conversation to open, so one is held for its details.
 pub fn of_space(window: &Rc<Window>, account: &Rc<Account>, space: Dict) {
     let key = key(account.path.as_str(), &text(&space, "id"));
-    let chat = Chat::new(window, account, space, &key, None);
-    let keep = Rc::new(RefCell::new(Some(chat.clone())));
-    chat.when_open(move |chat| {
-        let dialog = show(chat);
-        // Whatever comes of it, it's let go of now or with the dialog.
-        let kept = keep.take();
-        if let Some(dialog) = dialog {
-            let kept = RefCell::new(kept);
+    let (w, account) = (window.clone(), account.clone());
+    window.opens(&format!("details {key}"), async move {
+        let chat = Chat::new(&w, &account, space, &key, None);
+        let (open, opened) = async_channel::bounded(1);
+        chat.when_open(move |_| {
+            let _ = open.try_send(());
+        });
+        let _ = opened.recv().await;
+        if let Some(dialog) = show(&chat) {
+            // It's let go of with the dialog.
+            let kept = RefCell::new(Some(chat));
             dialog.connect_closed(move |_| {
                 kept.take();
             });
@@ -257,7 +260,12 @@ pub fn show(chat: &Rc<Chat>) -> Option<adw::PreferencesDialog> {
     let (c, d, may) = (Rc::downgrade(chat), dialog.downgrade(), may_emoji.clone());
     emoji.connect_activated(move |_| {
         if let (Some(chat), Some(dialog)) = (c.upgrade(), d.upgrade()) {
-            crate::emoji::show_room(&chat, &dialog, may.get());
+            let (Some(window), may) = (chat.window(), may.get()) else {
+                return;
+            };
+            window.opens("emoji", async move {
+                crate::emoji::show_room(&chat, &dialog, may);
+            });
         }
     });
     last.add(&emoji);

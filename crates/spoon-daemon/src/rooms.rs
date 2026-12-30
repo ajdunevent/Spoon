@@ -56,6 +56,7 @@ use crate::i18n::gettext;
 use crate::items::{preview, profile_avatar, profile_name, put};
 use crate::notify::Notifier;
 use crate::problem::failed;
+use crate::replies::Replies;
 use crate::ring::{self, Rings};
 use crate::room::{OpenRoom, RoomInterface};
 use crate::secrets::hex;
@@ -471,6 +472,7 @@ pub struct RoomList {
     /// How many files are to go with it.
     attached: Arc<Mutex<HashMap<OwnedRoomId, u32>>>,
     pub rings: Rings,
+    pub replies: Replies,
 }
 
 /// How long a choice stands against what the server says.
@@ -506,6 +508,9 @@ impl RoomList {
                     .get(&id)
                     .cloned()
                     .unwrap_or_default();
+                let (unread, mentions) = self.replies.count(&id, now.messages);
+                now.unread += unread;
+                now.mentions += mentions;
                 let rings = self.rings.lock().unwrap();
                 now.ringing = rings.get(&id).map(|r| (r.who.clone(), r.video));
             }
@@ -622,6 +627,7 @@ impl RoomList {
                         Err(RecvError::Lagged(_)) => dirty.extend(self.all(&client)),
                         Err(RecvError::Closed) => { closed = true; break; }
                     },
+                    replied = self.replies.next() => dirty.extend(replied),
                     Some((_, space)) = spaces.next() => {
                         dirty.insert(space.room_id().to_owned());
                     }

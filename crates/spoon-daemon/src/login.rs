@@ -20,6 +20,7 @@ use matrix_sdk::utils::local_server::{
     LocalServerBuilder, LocalServerRedirectHandle, LocalServerResponse,
 };
 use matrix_sdk::{Client, ClientBuilder, SqliteStoreConfig};
+use matrix_sdk_base::crypto::CollectStrategy;
 use url::Url;
 
 use crate::i18n::gettext;
@@ -44,7 +45,9 @@ pub fn account_dir(id: &str) -> PathBuf {
     data_dir().join("accounts").join(id)
 }
 
-fn builder(dir: &Path, store_key: &[u8; 32]) -> ClientBuilder {
+/// `verified_only`: whether only devices that their owners have verified get the
+/// keys to what's sent, as Matrix recommends (MSC4153).
+fn builder(dir: &Path, store_key: &[u8; 32], verified_only: bool) -> ClientBuilder {
     // A random key rather than a passphrase, which would go through a slow
     // derivation, four times over, at every start.
     let store = SqliteStoreConfig::with_low_memory_config(dir).key(Some(store_key));
@@ -58,6 +61,11 @@ fn builder(dir: &Path, store_key: &[u8; 32]) -> ClientBuilder {
             auto_enable_cross_signing: true,
             auto_enable_backups: true,
             backup_download_strategy: BackupDownloadStrategy::AfterDecryptionFailure,
+        })
+        .with_room_key_recipient_strategy(if verified_only {
+            CollectStrategy::IdentityBasedStrategy
+        } else {
+            CollectStrategy::AllDevices
         })
 }
 
@@ -92,7 +100,7 @@ impl NewAccount {
 
     /// `server`: a server name, a URL or a Matrix ID.
     async fn client(&self, server: &str) -> anyhow::Result<Client> {
-        let builder = builder(&self.dir, &self.store_key);
+        let builder = builder(&self.dir, &self.store_key, true);
         let builder = match UserId::parse(server) {
             Ok(user) => builder.server_name(user.server_name()),
             Err(_) => builder.server_name_or_homeserver_url(server),
@@ -279,8 +287,8 @@ fn metadata(redirect_uri: &Url) -> anyhow::Result<Raw<ClientMetadata>> {
 }
 
 /// Brings a stored account back. Works without a network.
-pub async fn restore(account: &StoredAccount) -> anyhow::Result<Client> {
-    let client = builder(&account_dir(&account.id), &account.store_key)
+pub async fn restore(account: &StoredAccount, verified_only: bool) -> anyhow::Result<Client> {
+    let client = builder(&account_dir(&account.id), &account.store_key, verified_only)
         .homeserver_url(&account.homeserver)
         .sliding_sync_version_builder(match account.sliding_sync {
             SlidingSync::Stable => VersionBuilder::Stable,

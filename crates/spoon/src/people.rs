@@ -100,7 +100,8 @@ pub fn direct_message(chat: &Rc<Chat>, person: &Person) {
     let Some(window) = chat.window() else { return };
     let account = chat.account.clone();
     let id = person.id.clone();
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens("message", async move {
         let rooms = account.rooms.clone();
         let started = window.try_call(async move { rooms.start_chat(&id).await });
         if let Some(room) = started.await {

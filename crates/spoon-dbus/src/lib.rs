@@ -165,6 +165,11 @@ pub trait Daemon {
     /// Sign an account out and delete all its local data.
     fn remove_account(&self, account: &ObjectPath<'_>) -> zbus::Result<()>;
 
+    /// Whether only devices that their owners have verified can read what an
+    /// account sends. Closes the account and opens it again, and with it the
+    /// rooms that are open.
+    fn set_verified_only(&self, account: &ObjectPath<'_>, on: bool) -> zbus::Result<()>;
+
     /// The accounts' object paths, oldest first.
     fn list_accounts(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
 
@@ -317,6 +322,9 @@ pub trait Account {
     /// What tells it from the other accounts: a color, like `#3584e4`, and an
     /// icon, one of [`marks::ICONS`]. Also whether the list shows its chats.
     fn get_mark(&self) -> zbus::Result<(String, String, bool)>;
+    /// Whether only devices that their owners have verified can read what's
+    /// sent. See `SetVerifiedOnly` of the daemon.
+    fn get_verified_only(&self) -> zbus::Result<bool>;
     /// Fails if another account has it, or one that looks almost the same.
     fn set_color(&self, color: &str) -> zbus::Result<()>;
     fn set_icon(&self, icon: &str) -> zbus::Result<()>;

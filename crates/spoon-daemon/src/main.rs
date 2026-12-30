@@ -24,6 +24,7 @@ mod own;
 mod packs;
 mod photo;
 mod problem;
+mod replies;
 mod ring;
 mod room;
 mod rooms;
@@ -44,6 +45,10 @@ use anyhow::Context;
 use spoon_dbus::{DAEMON_BUS_NAME, ROOT_PATH};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
+
+/// How long closing everything may take. Then this process ends anyway: stuck,
+/// it would keep the data locked and another one couldn't start.
+const CLOSING: Duration = Duration::from_secs(30);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -76,11 +81,11 @@ async fn main() -> anyhow::Result<()> {
         .create(&dir)
         .with_context(|| format!("creating {}", dir.display()))?;
     let lock = std::fs::File::create(dir.join("daemon.lock"))?;
-    // A daemon that just quit may still be letting go: give it a moment.
+    // A daemon that just quit may still be letting go: give it the time it has.
     let mut tries = 0;
     while lock.try_lock().is_err() {
         tries += 1;
-        if tries > 50 {
+        if tries > 200 {
             tracing::info!("another Spoon daemon has this data open; leaving it to that one");
             return Ok(());
         }
@@ -104,6 +109,12 @@ async fn main() -> anyhow::Result<()> {
             // Such as at the end of the session: it's back with the next one.
             _ = terminate.recv() => {
                 tracing::info!("terminated");
+                false
+            }
+            // Nobody can reach this daemon any more, not even to end it, and
+            // the next one needs the data.
+            () = connection.closed() => {
+                tracing::info!("cut off from the session bus");
                 false
             }
         }
@@ -156,6 +167,11 @@ async fn main() -> anyhow::Result<()> {
     );
 
     let quits = stop.await;
+    std::thread::spawn(|| {
+        std::thread::sleep(CLOSING);
+        tracing::warn!("closing takes too long; ending without");
+        std::process::exit(0);
+    });
     if quits && !followed.load(Ordering::Relaxed) {
         notify::clear(&connection).await;
     }

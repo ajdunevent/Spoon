@@ -140,7 +140,8 @@ where
 
 pub fn show(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::PreferencesDialog) {
     let (window, account, dialog) = (window.clone(), account.clone(), dialog.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens(&format!("profile {}", account.path), async move {
         let proxy = account.proxy.clone();
         let got = window.try_call(async move { proxy.get_profile().await });
         let Some((name, uri)) = got.await else { return };
@@ -177,7 +178,8 @@ pub fn show(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::Preference
 /// The server's own page, for the password and the like.
 pub fn manage_account(window: &Rc<Window>, account: &Rc<Account>) {
     let (window, proxy) = (window.clone(), account.proxy.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens("manage", async move {
         let page = window.try_call(async move { proxy.get_account_page().await });
         match page.await.as_deref() {
             None => {}
@@ -190,7 +192,8 @@ pub fn manage_account(window: &Rc<Window>, account: &Rc<Account>) {
 /// Rooms the user has left: a way back, and a way to be rid of them.
 pub fn left_rooms(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::PreferencesDialog) {
     let (window, account, dialog) = (window.clone(), account.clone(), dialog.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens(&format!("left {}", account.path), async move {
         let rooms = account.rooms.clone();
         let list = window.try_call(async move { rooms.list_left().await });
         let Some(list) = list.await else { return };
@@ -259,7 +262,8 @@ pub fn left_rooms(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::Pref
 /// Where the account is signed in.
 pub fn sessions(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::PreferencesDialog) {
     let (window, account, dialog) = (window.clone(), account.clone(), dialog.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens(&format!("sessions {}", account.path), async move {
         let proxy = account.proxy.clone();
         let got = window.try_call(async move { proxy.list_sessions().await });
         let Some(list) = got.await else { return };

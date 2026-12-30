@@ -1,5 +1,6 @@
 //! `net.dunevent.Spoon.Daemon` on the root object.
 
+use anyhow::Context as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,7 +55,8 @@ impl Accounts {
         for stored in self.shared.secrets.load().await? {
             let user = stored.session.meta().user_id.clone();
             let started = async {
-                let client = login::restore(&stored).await?;
+                let verified_only = self.shared.settings.verified_only(user.as_str());
+                let client = login::restore(&stored, verified_only).await?;
                 Account::start(&self.shared, client, stored, false).await
             };
             match started.await {
@@ -124,6 +126,9 @@ impl Accounts {
             // The server has the last word on who signed in.
             self.check_new(stored.session.meta().user_id.as_str())
                 .await?;
+            // As it was signed in; not what was chosen before it was removed.
+            let user = stored.session.meta().user_id.as_str();
+            self.shared.settings.set_verified_only(user, true);
             self.shared.secrets.save(&stored).await?;
             Account::start(&self.shared, client.clone(), stored, true).await
         };
@@ -138,6 +143,35 @@ impl Accounts {
                 Err(e)
             }
         }
+    }
+
+    /// Chooses who can read what an account sends. That's settled when its data
+    /// is opened, so it's closed and opened again, at the same path.
+    async fn set_verified_only(&self, path: &ObjectPath<'_>, on: bool) -> anyhow::Result<()> {
+        // Held to the end: nobody is to find it missing.
+        let mut running = self.running.lock().await;
+        let index = running.iter().position(|a| a.path.as_ref() == *path);
+        let index = index.context("no such account")?;
+        let settings = &self.shared.settings;
+        let user = running[index].user_id.clone();
+        if settings.verified_only(&user) == on {
+            return Ok(());
+        }
+        if running[index].in_call().await {
+            anyhow::bail!(gettext("This can’t be changed during a call"));
+        }
+        settings.set_verified_only(&user, on);
+        let account = running.remove(index);
+        let id = account.id.clone();
+        close(account.stop().await).await;
+        // Only now: its sign-in may have been renewed until then.
+        let stored = self.shared.secrets.load().await?;
+        let stored = stored.into_iter().find(|s| s.id == id);
+        let stored = stored.context("the account is gone")?;
+        let client = login::restore(&stored, on).await?;
+        let account = Account::start(&self.shared, client, stored, false).await?;
+        running.insert(index, account);
+        Ok(())
     }
 
     /// Signs out and deletes everything kept locally.
@@ -184,6 +218,23 @@ impl Accounts {
             }
         });
     }
+}
+
+/// Waits until nothing uses an account's data any more: two at once would
+/// corrupt its encryption sessions.
+async fn close(client: Client) {
+    client.send_queue().set_enabled(false).await;
+    // Let go of with the last of the client.
+    let used = Arc::new(());
+    client.add_event_handler_context(used.clone());
+    drop(client);
+    for _ in 0..200 {
+        if Arc::strong_count(&used) == 1 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tracing::warn!("an account's data is still in use");
 }
 
 pub struct Daemon {
@@ -309,6 +360,19 @@ impl Daemon {
         let client = account.stop().await;
         self.accounts.forget(client, &id).await;
         Ok(())
+    }
+
+    /// Whether only devices that their owners have verified can read what an
+    /// account sends.
+    async fn set_verified_only(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        account: ObjectPath<'_>,
+        on: bool,
+    ) -> zbus::fdo::Result<()> {
+        let _working = access::check(&header)?;
+        let set = self.accounts.set_verified_only(&account, on).await;
+        set.map_err(failed)
     }
 
     /// Lists the accounts' object paths, oldest first.

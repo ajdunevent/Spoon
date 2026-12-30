@@ -23,7 +23,6 @@ use crate::find::Finder;
 use crate::format;
 use crate::history::{History, content_width};
 use crate::i18n::{fill, gettext, ngettext};
-use crate::pan;
 use crate::panel::{Liked, Panel, Pick};
 use crate::parts;
 use crate::people::{self, Person};
@@ -354,7 +353,6 @@ impl Chat {
             .vexpand(true)
             .child(&history)
             .build();
-        pan::steady(&scroller, gtk::Orientation::Vertical);
         // Over the messages, not among them, where it would move them.
         let top_spinner = spinner();
         top_spinner.set_halign(gtk::Align::Center);
@@ -2153,7 +2151,10 @@ impl Chat {
     fn readers(self: &Rc<Self>, m: &Dict) -> gtk::Widget {
         let who = readers(m);
         if who.is_empty() {
-            let space = gtk::Box::builder().width_request(READER).build();
+            // In another: what a widget asks for includes its margins in the
+            // style, which come on top of the pictures.
+            let space = gtk::Box::default();
+            space.append(&gtk::Box::builder().width_request(READER).build());
             return space.upcast();
         }
         let people: Vec<(Person, u64)> =
@@ -2360,7 +2361,6 @@ impl Chat {
                 }
             });
             bubble.add_controller(click);
-            // Before the text's own long press, which selects.
             let press = gtk::GestureLongPress::builder()
                 .propagation_phase(gtk::PropagationPhase::Capture)
                 .build();
@@ -2510,10 +2510,11 @@ impl Chat {
             false => "foreground=\"#000006\" fgalpha=\"80%\"",
         };
         let (markup, mut mentions) = markup_text::people(&markup, color);
+        // It can't be selected: it would take each touch that should scroll,
+        // or open the menu. That has Select instead.
         let label = gtk::Label::builder()
             .wrap(!code)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .selectable(true)
             .xalign(0.0)
             .build();
         let as_is = gtk::pango::AttrList::new();
@@ -2535,13 +2536,11 @@ impl Chat {
         match kind.as_str() {
             "deleted" | "undecryptable" => {
                 label.add_css_class("undecryptable");
-                label.set_selectable(false);
             }
             "notice" | "other" => label.add_css_class("dim-label"),
             "text" if few => label.add_css_class("emoji-only"),
             _ => {}
         }
-        pan::tidy(&label);
         let (weak, shown) = (Rc::downgrade(self), markup.clone());
         label.connect_activate_link(move |_, uri| {
             let taken = weak.upgrade().is_some_and(|this| {
@@ -2673,6 +2672,22 @@ impl Chat {
         }
         if flag(m, "edited") {
             meta.append(&caption(gettext("edited")));
+        }
+        if flag(m, "unverified") {
+            // Across the message, whichever side the time is on.
+            meta.set_halign(gtk::Align::Fill);
+            meta.add_css_class("unverified");
+            let label = glib::markup_escape_text(&gettext("Unverified device"));
+            let label = gtk::Label::builder()
+                .label(format!("<i>{label}</i>"))
+                .use_markup(true)
+                .css_classes(["caption"])
+                .build();
+            if own {
+                label.set_hexpand(true);
+                label.set_halign(gtk::Align::End);
+            }
+            meta.append(&label);
         }
         let shield = text(m, "shield");
         if !shield.is_empty() {
@@ -3401,6 +3416,13 @@ impl Chat {
                 &gettext("Copy Text"),
                 Box::new(move |this| this.page.clipboard().set_text(&b)),
             );
+            let b = body.clone();
+            add(
+                "edit-select-all-symbolic",
+                gettext("Select"),
+                &gettext("Select Text"),
+                Box::new(move |this| this.select_text(&b)),
+            );
         }
         if sent {
             let i = own_id.clone();
@@ -3889,13 +3911,79 @@ impl Chat {
         });
     }
 
+    /// A message's text on its own, to copy some of it. A finger can select
+    /// there, too.
+    fn select_text(&self, body: &str) {
+        const TALLEST: i32 = 480;
+        let words = gtk::TextBuffer::new(None);
+        words.set_text(body);
+        let view = gtk::TextView::builder()
+            .buffer(&words)
+            .editable(false)
+            .cursor_visible(false)
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .top_margin(12)
+            .bottom_margin(12)
+            .left_margin(12)
+            .right_margin(12)
+            .css_classes(["select-text"])
+            .build();
+        let scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .max_content_height(TALLEST)
+            .child(&view)
+            .build();
+        // The view only knows how tall it is once its lines are laid out,
+        // after it's asked: until then a short message would scroll.
+        let s = scroller.downgrade();
+        scroller.vadjustment().connect_upper_notify(move |place| {
+            let tall = (place.upper().ceil() as i32).min(TALLEST);
+            if let Some(s) = s.upgrade().filter(|s| s.min_content_height() != tall) {
+                s.set_min_content_height(tall);
+            }
+        });
+        let copy = gtk::Button::builder()
+            .icon_name("edit-copy-symbolic")
+            .tooltip_text(gettext("Copy Selected Text"))
+            .build();
+        let header = adw::HeaderBar::new();
+        header.pack_start(&copy);
+        let content = adw::ToolbarView::new();
+        content.add_top_bar(&header);
+        content.set_content(Some(&scroller));
+        let dialog = adw::Dialog::builder()
+            .title(gettext("Select Text"))
+            .content_width(480)
+            .child(&content)
+            .build();
+        let button = copy.downgrade();
+        words.connect_has_selection_notify(move |words| {
+            if let Some(button) = button.upgrade() {
+                button.set_sensitive(words.has_selection());
+            }
+        });
+        words.select_range(&words.start_iter(), &words.end_iter());
+        let d = dialog.downgrade();
+        copy.connect_clicked(move |button| {
+            if let Some((from, to)) = words.selection_bounds() {
+                button.clipboard().set_text(&words.text(&from, &to, false));
+            }
+            if let Some(d) = d.upgrade() {
+                d.close();
+            }
+        });
+        dialog.present(Some(&self.page));
+        view.grab_focus();
+    }
+
     /// What an edited message said before.
     fn show_versions(self: &Rc<Self>, id: &str) {
         let (Some(window), Some(proxy)) = (self.window(), self.proxy()) else {
             return;
         };
         let id = id.to_owned();
-        glib::spawn_future_local(async move {
+        let w = window.clone();
+        w.opens("versions", async move {
             let found = window.try_call(async move { proxy.get_versions(&id).await });
             let Some(found) = found.await else { return };
             let page = adw::PreferencesPage::new();

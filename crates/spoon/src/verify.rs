@@ -28,7 +28,8 @@ pub fn person(window: &Rc<Window>, account: &Rc<Account>, person: &Person) {
         return;
     }
     let (window, account, person) = (window.clone(), account.clone(), person.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.once("verify", async move {
         let (proxy, id) = (account.encryption.clone(), person.id.clone());
         let started = async move { proxy.start_verification(&id).await };
         if window.try_call(started).await.is_some() {
@@ -41,7 +42,8 @@ pub fn person(window: &Rc<Window>, account: &Rc<Account>, person: &Person) {
 /// asks to verify each other.
 pub fn requested(window: &Rc<Window>, account: &Rc<Account>) {
     let (window, account) = (window.clone(), account.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens("verify", async move {
         let proxy = account.encryption.clone();
         let partner = async move { proxy.get_verification_partner().await };
         let Some(id) = window.try_call(partner).await else {

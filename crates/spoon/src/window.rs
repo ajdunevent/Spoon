@@ -61,6 +61,7 @@ pub struct Account {
     pub used_emoji: RefCell<Vec<String>>,
     pub used_stickers: RefCell<Vec<String>>,
     pub picture_reactions: Cell<bool>,
+    pub verified_only: Cell<bool>,
 }
 
 /// One row in the list: picture, name, when, the newest message and the
@@ -195,6 +196,9 @@ pub struct Window {
     banner_waiting: Cell<bool>,
     /// What fills the window: the chats, and at times something over them.
     pub pages: adw::NavigationView,
+    /// What's being loaded to be shown.
+    opening: RefCell<Option<(String, glib::JoinHandle<()>)>>,
+    doing: RefCell<HashSet<&'static str>>,
     /// Pictures and videos have a window of their own.
     pub viewer: RefCell<Option<Rc<Shown>>>,
     toasts: adw::ToastOverlay,
@@ -284,6 +288,9 @@ enum Event {
     Emoji,
     UsedEmoji,
 }
+
+/// About as long as a page takes to slide in.
+const SLIDES: Duration = Duration::from_millis(300);
 
 impl Window {
     pub fn new(app: &adw::Application) -> Rc<Self> {
@@ -534,6 +541,8 @@ impl Window {
             banner_waiting: Cell::new(false),
             pages,
             toasts,
+            opening: RefCell::default(),
+            doing: RefCell::default(),
             viewer: RefCell::default(),
             entries: RefCell::default(),
             accounts: RefCell::default(),
@@ -921,6 +930,42 @@ impl Window {
         }
     }
 
+    /// Loads a page or a dialog and shows it. Clicking again while it's on its
+    /// way changes nothing, and choosing another one instead leaves it.
+    pub fn opens(self: &Rc<Self>, what: &str, opening: impl Future<Output = ()> + 'static) {
+        if let Some((now, task)) = self.opening.take() {
+            if now == what {
+                self.opening.replace(Some((now, task)));
+                return;
+            }
+            task.abort();
+        }
+        let weak = Rc::downgrade(self);
+        let task = glib::spawn_future_local(async move {
+            opening.await;
+            // Until it has slid in, what opened it can still be clicked.
+            glib::timeout_future(SLIDES).await;
+            if let Some(this) = weak.upgrade() {
+                this.opening.take();
+            }
+        });
+        self.opening.replace(Some((what.to_owned(), task)));
+    }
+
+    /// Does something that isn't to be done again before it's over.
+    pub fn once(self: &Rc<Self>, what: &'static str, doing: impl Future<Output = ()> + 'static) {
+        if !self.doing.borrow_mut().insert(what) {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            doing.await;
+            if let Some(this) = weak.upgrade() {
+                this.doing.borrow_mut().remove(what);
+            }
+        });
+    }
+
     /// Connects to the daemon (starting it if needed) and fills the window.
     async fn load(self: &Rc<Self>) {
         let bus = match client::bus().await {
@@ -1092,6 +1137,7 @@ impl Window {
                 encryption.verified().await?,
                 encryption.recovery().await?,
                 proxy.get_mark().await?,
+                proxy.get_verified_only().await?,
             );
             zbus::Result::Ok((proxy, rooms, encryption, known))
         });
@@ -1116,6 +1162,7 @@ impl Window {
             used_emoji: RefCell::default(),
             used_stickers: RefCell::default(),
             picture_reactions: Cell::default(),
+            verified_only: Cell::new(known.6),
         });
         self.accounts.borrow_mut().push(account.clone());
         self.show_spaces();
@@ -1308,6 +1355,37 @@ impl Window {
         }
         self.update_sidebar();
         self.update_banners();
+    }
+
+    /// Whether only verified devices can read what an account sends. False if
+    /// that couldn't be changed.
+    pub async fn set_verified_only(self: &Rc<Self>, account: &Rc<Account>, on: bool) -> bool {
+        let Ok(bus) = client::bus().await else {
+            return false;
+        };
+        let open = self.open.borrow().as_ref().map(|(key, chat)| {
+            chat.keep_draft();
+            (key.clone(), chat.account.path == account.path)
+        });
+        let path = account.path.clone();
+        let set = async move {
+            let daemon = DaemonProxy::new(&bus).await?;
+            daemon.set_verified_only(&path, on).await
+        };
+        if self.try_call(set).await.is_none() {
+            return false;
+        }
+        account.verified_only.set(on);
+        // The daemon has closed the account's rooms.
+        if let Some((key, true)) = open
+            && self.is_open(&key)
+        {
+            let showing = self.split.shows_content();
+            self.open.take();
+            self.open_room(&key);
+            self.split.set_show_content(showing);
+        }
+        true
     }
 
     /// An account whose encryption needs the user's attention.

@@ -66,7 +66,7 @@ use crate::problem::failed;
 use crate::rooms::Page;
 use crate::secrets::{hex, random};
 use crate::settings::{Choices, Settings};
-use crate::{access, markup, media, packs, photo, rules, search, used};
+use crate::{access, markup, media, packs, photo, replies, rules, search, used};
 
 /// How many events to load at a time.
 const PAGE: u16 = 40;
@@ -1179,17 +1179,33 @@ impl RoomInterface {
         let mut sticker = packs::sticker(self.shared.live.room(), uri)
             .await
             .map_err(failed)?;
+        let room = self.shared.live.room();
+        let mut mentions = Mentions::new();
         if !reply_to.is_empty() {
             let to = EventId::parse(reply_to).map_err(failed)?;
+            // Or they may not be told of it, as with any reply.
+            if let Some(who) = replies::sender(room, &to).await
+                && who != room.own_user_id()
+            {
+                mentions.user_ids.insert(who);
+            }
             sticker.relates_to = Some(matrix_sdk::ruma::events::room::message::Relation::Reply(
                 Reply::with_event_id(to),
             ));
         }
-        self.shared
-            .target()
-            .send(sticker.into())
-            .await
-            .map_err(failed)?;
+        if mentions.user_ids.is_empty() {
+            let sent = self.shared.target().send(sticker.into()).await;
+            sent.map_err(failed)?;
+        } else {
+            // The library has no field for them in a sticker.
+            let mut content = serde_json::to_value(sticker).map_err(failed)?;
+            content["m.mentions"] = serde_json::to_value(mentions).map_err(failed)?;
+            let content = matrix_sdk::ruma::serde::Raw::new(&content);
+            let content = content.map_err(failed)?.cast_unchecked();
+            let queue = room.send_queue();
+            let sent = queue.send_raw(content, "m.sticker".to_owned());
+            sent.await.map_err(failed)?;
+        }
         used::add_sticker_soon(&self.shared.live.room().client(), uri);
         Ok(())
     }

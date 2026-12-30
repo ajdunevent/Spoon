@@ -172,6 +172,13 @@ impl Account {
             bus.clone(),
             path.clone(),
         ));
+        {
+            let (activity, path) = (shared.activity.clone(), path.to_string());
+            let viewing =
+                move |room: &matrix_sdk::ruma::RoomId| activity.is_viewing(&path, room.as_str());
+            let (client, replies) = (client.clone(), list.replies.clone());
+            tasks.spawn(crate::replies::follow(client, replies, viewing));
+        }
         tasks.spawn(crate::ring::follow(
             client.clone(),
             list.clone(),
@@ -229,6 +236,10 @@ impl Account {
         }
         // What can't be sent now is kept, and goes once it can.
         self.state().await == state::CONNECTED && sending(&self.client).await
+    }
+
+    pub async fn in_call(&self) -> bool {
+        !self.calls.lock().await.is_empty()
     }
 
     pub fn restart_sync(&self) {
@@ -512,6 +523,14 @@ impl AccountInterface {
         let _working = access::check(&header)?;
         let mark = self.settings.mark(&self.user_id);
         Ok((mark.color, mark.icon, !mark.unlisted))
+    }
+
+    async fn get_verified_only(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+    ) -> zbus::fdo::Result<bool> {
+        let _working = access::check(&header)?;
+        Ok(self.settings.verified_only(&self.user_id))
     }
 
     async fn set_color(

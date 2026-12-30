@@ -44,6 +44,14 @@
 button.message-menu { opacity: 0.45; min-width: 24px; min-height: 24px; padding: 0; }
 button.message-menu:hover { opacity: 1; }
 .message-unencrypted { color: @error_color; }
+/* From a device nobody has verified: a strip along the bottom of the bubble. */
+.unverified {
+  background-color: alpha(@error_bg_color, 0.22);
+  margin: 2px -10px -6px -10px; padding: 3px 10px 5px 10px;
+}
+.unverified > label:not(.dim-label) { color: @error_color; }
+.incoming .unverified { border-radius: 0 0 14px 3px; }
+.outgoing .unverified { border-radius: 0 0 3px 14px; }
 .undecryptable { font-style: italic; opacity: 0.7; }
 .conversation-row .draft { font-style: italic; }
 .bubble .quote {
@@ -268,3 +276,6 @@ button.reader { padding: 4px 8px; font-weight: normal; }
 menubutton.add-float > button { min-width: 56px; min-height: 56px; box-shadow: 0 1px 3px alpha(black, 0.3), 0 4px 14px alpha(black, 0.25); }
 menubutton.add-float image { -gtk-icon-size: 22px; }
 .with-float .conversation-list { padding-bottom: 88px; }
+
+/* A message on its own, to select some of it. */
+textview.select-text, textview.select-text > text { background: none; }

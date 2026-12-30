@@ -309,7 +309,6 @@ pub fn card(place: &Geo, link: &str) -> gtk::Widget {
         &gtk::Label::builder()
             .label(&detail)
             .xalign(0.0)
-            .selectable(true)
             .css_classes(["caption", "dim-label"])
             .build(),
     );

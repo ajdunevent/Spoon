@@ -30,7 +30,6 @@ mod location;
 mod manage;
 mod marks;
 mod moving;
-mod pan;
 mod panel;
 mod parts;
 mod people;

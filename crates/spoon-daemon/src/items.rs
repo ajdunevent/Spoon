@@ -419,6 +419,16 @@ pub fn in_clear(event: &EventTimelineItem) -> bool {
     )
 }
 
+/// Whether it's from a device that its owner hasn't verified.
+fn unverified(event: &EventTimelineItem) -> bool {
+    matches!(
+        event.get_shield(false),
+        TimelineEventShieldState::Red {
+            code: TimelineEventShieldStateCode::UnsignedDevice
+        }
+    )
+}
+
 fn shield(event: &EventTimelineItem) -> String {
     use TimelineEventShieldStateCode as Code;
     let code = match event.get_shield(false) {
@@ -429,7 +439,8 @@ fn shield(event: &EventTimelineItem) -> String {
     match code {
         Code::SentInClear => gettext("Not encrypted"),
         Code::UnknownDevice => gettext("Encrypted by an unknown or deleted device"),
-        Code::UnsignedDevice => gettext("Encrypted by a device its owner hasn’t verified"),
+        // Said in words: see `unverified`.
+        Code::UnsignedDevice => String::new(),
         Code::UnverifiedIdentity => gettext("Encrypted by someone you haven’t verified"),
         Code::VerificationViolation => gettext("The sender’s verified identity has changed"),
         Code::MismatchedSender => gettext("The sender doesn’t match who encrypted this"),
@@ -577,7 +588,12 @@ pub fn to_dict(item: &TimelineItem, me: &UserId) -> Dict {
             .collect();
         put(&mut dict, "waveform", waveform);
     }
-    put(&mut dict, "mention", event.is_highlighted());
+    // A reply to the user counts as one, even if it doesn't say so.
+    let to_me = content.in_reply_to().is_some_and(
+        |reply| matches!(&reply.event, TimelineDetails::Ready(original) if original.sender == me),
+    );
+    let mention = event.is_highlighted() || (to_me && !event.is_own());
+    put(&mut dict, "mention", mention);
     let mentions = content.as_message().and_then(|m| m.mentions());
     put(&mut dict, "everyone", mentions.is_some_and(|m| m.room));
     // Including who sent it: that's as far as they have read, too.
@@ -608,6 +624,7 @@ pub fn to_dict(item: &TimelineItem, me: &UserId) -> Dict {
         .collect();
     put(&mut dict, "reacted", reacted);
     put(&mut dict, "shield", shield(event));
+    put(&mut dict, "unverified", unverified(event));
 
     let (mut to, mut to_sender, mut to_body): (String, String, String) = Default::default();
     if let Some(reply) = content.in_reply_to() {

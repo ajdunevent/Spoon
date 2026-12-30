@@ -15,7 +15,8 @@ use crate::{background, emoji, keys, marks, people, profile, verify};
 
 pub fn show(window: &Rc<Window>) {
     let window = window.clone();
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens("preferences", async move {
         let Ok(bus) = client::bus().await else { return };
         let got = window
             .try_call(async move {
@@ -631,7 +632,10 @@ fn show_account(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::Prefer
 
     let chats = group(gettext("Chats"));
     chats.add(&page(gettext("Notifications"), show_notifications));
-    chats.add(&page(gettext("Emoji and Stickers"), emoji::show));
+    chats.add(&page(gettext("Emoji and Stickers"), |w, a, d| {
+        let (window, a, d) = (w.clone(), a.clone(), d.clone());
+        w.opens("emoji", async move { emoji::show(&window, &a, &d) });
+    }));
     chats.add(&page(gettext("Ignored People"), show_ignored));
     chats.add(&page(gettext("Rooms You’ve Left"), profile::left_rooms));
 
@@ -647,6 +651,7 @@ fn show_account(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::Prefer
             verify::show(w, a);
         }));
     }
+    security.add(&verified_only(window, account, dialog));
     security.add(&page(gettext("Sessions"), profile::sessions));
     match account.recovery.borrow().as_str() {
         "" => {}
@@ -659,7 +664,10 @@ fn show_account(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::Prefer
             profile::start_over,
         )),
     }
-    security.add(&page(gettext("Encryption Keys"), keys::show));
+    security.add(&page(gettext("Encryption Keys"), |w, a, d| {
+        let (window, a, d) = (w.clone(), a.clone(), d.clone());
+        w.opens("keys", async move { keys::show(&window, &a, &d) });
+    }));
     let mut groups = vec![&own, &chats, &security];
     let mark = mark_group(window, account);
     if window.several() {
@@ -668,11 +676,68 @@ fn show_account(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::Prefer
     profile::subpage(dialog, &account.user_id, &groups);
 }
 
+/// Whether devices that nobody has verified are left out. Letting them in is
+/// asked about.
+fn verified_only(
+    window: &Rc<Window>,
+    account: &Rc<Account>,
+    dialog: &adw::PreferencesDialog,
+) -> adw::SwitchRow {
+    let row = adw::SwitchRow::builder()
+        .title(gettext("Send to Verified Devices Only"))
+        .subtitle(gettext(
+            "Unverified devices can’t read your encrypted messages",
+        ))
+        .active(account.verified_only.get())
+        .build();
+    let (w, a, d) = (window.clone(), account.clone(), dialog.downgrade());
+    row.connect_active_notify(move |row| {
+        let on = row.is_active();
+        if on == a.verified_only.get() {
+            return;
+        }
+        // A click doesn't focus a switch. Once the question is gone, the page
+        // would scroll to what had the focus before.
+        row.grab_focus();
+        let (w, a, row) = (w.clone(), a.clone(), row.clone());
+        let set = move |on| {
+            let window = w.clone();
+            window.once("verified only", async move {
+                w.set_verified_only(&a, on).await;
+                row.set_active(a.verified_only.get());
+            });
+        };
+        if on {
+            set(true);
+            return;
+        }
+        let ask = adw::AlertDialog::new(
+            Some(&gettext("Include Unverified Devices?")),
+            Some(&gettext(
+                "Accounts on unverified devices may not be who they claim. Including them can allow unintended recipients to read your encrypted messages. If you accept this risk, please select Continue.",
+            )),
+        );
+        ask.add_responses(&[
+            ("cancel", &gettext("_Cancel")),
+            ("continue", &gettext("C_ontinue")),
+        ]);
+        ask.set_response_appearance("continue", adw::ResponseAppearance::Destructive);
+        ask.set_default_response(Some("cancel"));
+        ask.set_close_response("cancel");
+        let d = d.upgrade();
+        ask.choose(d.as_ref(), gtk::gio::Cancellable::NONE, move |answer| {
+            set(answer != "continue");
+        });
+    });
+    row
+}
+
 /// What notifies on all the user's devices, and words that do like a mention,
 /// with ways to add and remove them.
 fn show_notifications(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::PreferencesDialog) {
     let (window, account, dialog) = (window.clone(), account.clone(), dialog.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens(&format!("notifications {}", account.path), async move {
         let proxy = account.proxy.clone();
         let got = window.try_call(async move {
             Ok((
@@ -797,7 +862,8 @@ fn word_row(
 /// Those the user ignores, and a way to stop.
 fn show_ignored(window: &Rc<Window>, account: &Rc<Account>, dialog: &adw::PreferencesDialog) {
     let (window, account, dialog) = (window.clone(), account.clone(), dialog.clone());
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.opens(&format!("ignored {}", account.path), async move {
         let rooms = account.rooms.clone();
         let list = window.try_call(async move { rooms.list_ignored().await });
         let Some(list) = list.await else { return };
@@ -872,8 +938,9 @@ fn confirm_sign_out(window: &Rc<Window>, account: &Rc<Account>) {
 
 fn set_up_recovery(window: &Rc<Window>, account: &Rc<Account>) {
     let (window, proxy) = (window.clone(), account.encryption.clone());
-    window.toast(&gettext("Making a recovery key…"));
-    glib::spawn_future_local(async move {
+    let w = window.clone();
+    w.once("recovery", async move {
+        window.toast(&gettext("Making a recovery key…"));
         let Some(key) = window
             .try_call(async move { proxy.enable_recovery().await })
             .await

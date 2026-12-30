@@ -6,7 +6,6 @@ use adw::prelude::*;
 use spoon_dbus::Part;
 
 use crate::beside::beside;
-use crate::pan;
 
 /// Between parts, and between the lines of a list.
 const APART: i32 = 9;
@@ -88,13 +87,12 @@ fn code(text: &gtk::Widget) -> gtk::Widget {
     text.set_margin_end(9);
     text.set_margin_top(7);
     text.set_margin_bottom(7);
-    let scroller = gtk::ScrolledWindow::builder()
+    gtk::ScrolledWindow::builder()
         .vscrollbar_policy(gtk::PolicyType::Never)
         .propagate_natural_width(true)
         .propagate_natural_height(true)
         .child(text)
         .css_classes(["code"])
-        .build();
-    pan::steady(&scroller, gtk::Orientation::Horizontal);
-    scroller.upcast()
+        .build()
+        .upcast()
 }

@@ -112,6 +112,17 @@ impl TestDaemon {
         assert!(ended.expect("the daemon quits").unwrap().success());
     }
 
+    /// Ends the session bus, as if the daemon was cut off from it.
+    pub async fn cut_off(&mut self) {
+        self._dbus.kill().await.unwrap();
+    }
+
+    /// Kills the daemon, which can't tidy up.
+    pub async fn killed(mut self) -> Arc<tempfile::TempDir> {
+        self.child.kill().await.unwrap();
+        self.dir.clone()
+    }
+
     /// Asks the daemon to quit and waits until it has.
     pub async fn quit(mut self) -> Arc<tempfile::TempDir> {
         self.daemon().await.quit().await.unwrap();
