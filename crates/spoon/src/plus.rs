@@ -10,7 +10,6 @@ use gettextrs::gettext;
 
 use crate::format;
 
-const COLUMNS: i32 = 4;
 /// How long the "+" takes to become an arrow, in milliseconds.
 const TURN: u32 = 220;
 
@@ -223,19 +222,24 @@ impl Plus {
         if self.offers.replace(Some(offers)) == Some(offers) {
             return;
         }
+        let mut rows: Vec<Vec<&gtk::Widget>> = Vec::new();
         for (grid, cells) in &self.rows {
             while let Some(child) = grid.first_child() {
                 grid.remove(&child);
             }
             let there = cells.iter().filter(|(_, there)| there(offers));
-            let mut count = 0;
-            for (cell, _) in there {
-                grid.attach(cell, count % COLUMNS, count / COLUMNS, 1, 1);
-                count += 1;
-            }
-            // All are as wide, however few there are.
-            for column in count..COLUMNS {
-                grid.attach(&gtk::Box::default(), column, 0, 1, 1);
+            rows.push(there.map(|(cell, _)| cell).collect());
+        }
+        if let [top, .., bottom] = &mut rows[..] {
+            let columns = even(top, bottom);
+            for ((grid, _), cells) in self.rows.iter().zip(&rows) {
+                for (i, cell) in cells.iter().enumerate() {
+                    grid.attach(*cell, (i % columns) as i32, (i / columns) as i32, 1, 1);
+                }
+                // All are as wide, however few there are.
+                for column in cells.len()..columns {
+                    grid.attach(&gtk::Box::default(), column as i32, 0, 1, 1);
+                }
             }
         }
         for (parent, there) in self
@@ -248,6 +252,17 @@ impl Plus {
             }
         }
     }
+}
+
+/// Rather three and three than four and two: Poll or Emoji, the third of the
+/// four, goes to the other row. Returns how many are beside each other.
+fn even<T>(top: &mut Vec<T>, bottom: &mut Vec<T>) -> usize {
+    match (top.len(), bottom.len()) {
+        (4, 2) => bottom.push(top.remove(2)),
+        (2, 4) => top.push(bottom.remove(2)),
+        _ => {}
+    }
+    top.len().max(bottom.len())
 }
 
 /// The icon and a word for a kind of formatting.
@@ -343,4 +358,36 @@ fn turn(button: &gtk::MenuButton) {
         animation.play();
         going.replace(Some(animation));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evens_out() {
+        let check = |top: &[&str], bottom: &[&str]| {
+            let (mut top, mut bottom) = (top.to_vec(), bottom.to_vec());
+            let columns = even(&mut top, &mut bottom);
+            (top.join(" "), bottom.join(" "), columns)
+        };
+        let is = |top: &str, bottom: &str, columns| (top.to_owned(), bottom.to_owned(), columns);
+        let all = ["Format", "Link", "Poll", "Location"];
+        let few = ["Poll", "Location"];
+        assert_eq!(
+            check(&all, &["File", "Emoji"]),
+            is("Format Link Location", "File Emoji Poll", 3)
+        );
+        assert_eq!(
+            check(&few, &["File", "Capture", "Emoji", "New Line"]),
+            is("Poll Location Emoji", "File Capture New Line", 3)
+        );
+        // Nothing to even out.
+        assert_eq!(check(&all, &["File", "Capture", "Emoji"]).2, 4);
+        assert_eq!(check(&few, &["File", "Capture", "Emoji"]).2, 3);
+        assert_eq!(
+            check(&few, &["File", "Emoji"]),
+            is("Poll Location", "File Emoji", 2)
+        );
+    }
 }

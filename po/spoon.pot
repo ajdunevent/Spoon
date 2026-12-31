@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Spoon\n"
 "Report-Msgid-Bugs-To: https://dev.dunevent.net/aj/Spoon/issues\n"
-"POT-Creation-Date: 2026-12-30 19:00-0600\n"
+"POT-Creation-Date: 2026-12-30 20:55-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -252,7 +252,7 @@ msgid "{who} started a call"
 msgstr ""
 
 #: crates/spoon-daemon/src/items.rs:382 crates/spoon/src/location.rs:295
-#: crates/spoon/src/plus.rs:90
+#: crates/spoon/src/plus.rs:89
 msgid "Location"
 msgstr ""
 
@@ -261,11 +261,11 @@ msgid "Picture"
 msgstr ""
 
 #: crates/spoon-daemon/src/items.rs:386 crates/spoon-daemon/src/ring.rs:369
-#: crates/spoon/src/call.rs:1622 crates/spoon/src/plus.rs:148
+#: crates/spoon/src/call.rs:1622 crates/spoon/src/plus.rs:147
 msgid "Video"
 msgstr ""
 
-#: crates/spoon-daemon/src/items.rs:387 crates/spoon/src/plus.rs:157
+#: crates/spoon-daemon/src/items.rs:387 crates/spoon/src/plus.rs:156
 msgid "Audio"
 msgstr ""
 
@@ -273,7 +273,7 @@ msgstr ""
 msgid "Sticker"
 msgstr ""
 
-#: crates/spoon-daemon/src/items.rs:389 crates/spoon/src/plus.rs:101
+#: crates/spoon-daemon/src/items.rs:389 crates/spoon/src/plus.rs:100
 msgid "File"
 msgstr ""
 
@@ -707,11 +707,11 @@ msgid "Camera {n}"
 msgstr ""
 
 #: crates/spoon/src/capture.rs:1625 crates/spoon/src/capture.rs:1672
-#: crates/spoon/src/plus.rs:140
+#: crates/spoon/src/plus.rs:139
 msgid "Take Photo"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1626 crates/spoon/src/plus.rs:149
+#: crates/spoon/src/capture.rs:1626 crates/spoon/src/plus.rs:148
 msgid "Record Video"
 msgstr ""
 
@@ -777,7 +777,7 @@ msgstr ""
 msgid "_Done"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:2059 crates/spoon/src/plus.rs:158
+#: crates/spoon/src/capture.rs:2059 crates/spoon/src/plus.rs:157
 msgid "Record Audio"
 msgstr ""
 
@@ -881,7 +881,7 @@ msgstr ""
 msgid "Show _All"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1061 crates/spoon/src/plus.rs:73
+#: crates/spoon/src/chat.rs:1061 crates/spoon/src/plus.rs:72
 msgid "Add Link"
 msgstr ""
 
@@ -1116,7 +1116,7 @@ msgstr ""
 msgid "Select Text"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3430 crates/spoon/src/plus.rs:72
+#: crates/spoon/src/chat.rs:3430 crates/spoon/src/plus.rs:71
 msgid "Link"
 msgstr ""
 
@@ -1431,7 +1431,7 @@ msgid "Banned People"
 msgstr ""
 
 #: crates/spoon/src/details.rs:257 crates/spoon/src/emoji.rs:134
-#: crates/spoon/src/emoji.rs:637 crates/spoon/src/plus.rs:112
+#: crates/spoon/src/emoji.rs:637 crates/spoon/src/plus.rs:111
 #: crates/spoon/src/prefs.rs:635
 msgid "Emoji and Stickers"
 msgstr ""
@@ -2020,11 +2020,11 @@ msgstr ""
 msgid "In encrypted rooms, only the messages on this device are searched"
 msgstr ""
 
-#: crates/spoon/src/format.rs:23 crates/spoon/src/plus.rs:256
+#: crates/spoon/src/format.rs:23 crates/spoon/src/plus.rs:271
 msgid "Italics"
 msgstr ""
 
-#: crates/spoon/src/format.rs:24 crates/spoon/src/plus.rs:257
+#: crates/spoon/src/format.rs:24 crates/spoon/src/plus.rs:272
 msgid "Bold"
 msgstr ""
 
@@ -2032,11 +2032,11 @@ msgstr ""
 msgid "Strikethrough"
 msgstr ""
 
-#: crates/spoon/src/format.rs:26 crates/spoon/src/plus.rs:259
+#: crates/spoon/src/format.rs:26 crates/spoon/src/plus.rs:274
 msgid "Spoiler"
 msgstr ""
 
-#: crates/spoon/src/format.rs:27 crates/spoon/src/plus.rs:260
+#: crates/spoon/src/format.rs:27 crates/spoon/src/plus.rs:275
 msgid "Code"
 msgstr ""
 
@@ -2044,11 +2044,11 @@ msgstr ""
 msgid "Code Block"
 msgstr ""
 
-#: crates/spoon/src/format.rs:32 crates/spoon/src/plus.rs:262
+#: crates/spoon/src/format.rs:32 crates/spoon/src/plus.rs:277
 msgid "Quote"
 msgstr ""
 
-#: crates/spoon/src/format.rs:33 crates/spoon/src/plus.rs:263
+#: crates/spoon/src/format.rs:33 crates/spoon/src/plus.rs:278
 msgid "List"
 msgstr ""
 
@@ -2174,7 +2174,7 @@ msgstr ""
 msgid "_Send Location"
 msgstr ""
 
-#: crates/spoon/src/location.rs:128 crates/spoon/src/plus.rs:91
+#: crates/spoon/src/location.rs:128 crates/spoon/src/plus.rs:90
 msgid "Send Location"
 msgstr ""
 
@@ -2538,7 +2538,7 @@ msgstr ""
 msgid "Flags"
 msgstr ""
 
-#: crates/spoon/src/panel.rs:113 crates/spoon/src/plus.rs:111
+#: crates/spoon/src/panel.rs:113 crates/spoon/src/plus.rs:110
 msgid "Emoji"
 msgstr ""
 
@@ -2660,44 +2660,44 @@ msgstr ""
 msgid "{user} · {role}"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:63
+#: crates/spoon/src/plus.rs:62
 msgid "Format"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:64
+#: crates/spoon/src/plus.rs:63
 msgid "Capture"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:81
+#: crates/spoon/src/plus.rs:80
 msgid "Poll"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:82
+#: crates/spoon/src/plus.rs:81
 msgid "Create Poll"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:102
+#: crates/spoon/src/plus.rs:101
 msgid "Choose File"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:121 crates/spoon/src/plus.rs:122
+#: crates/spoon/src/plus.rs:120 crates/spoon/src/plus.rs:121
 #: crates/spoon/src/prefs.rs:168
 msgid "New Line"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:139
+#: crates/spoon/src/plus.rs:138
 msgid "Photo"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:258
+#: crates/spoon/src/plus.rs:273
 msgid "Strike"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:261
+#: crates/spoon/src/plus.rs:276
 msgid "Block"
 msgstr ""
 
-#: crates/spoon/src/plus.rs:264
+#: crates/spoon/src/plus.rs:279
 msgid "Numbers"
 msgstr ""
 
