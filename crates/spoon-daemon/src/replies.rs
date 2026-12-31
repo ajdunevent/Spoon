@@ -4,7 +4,7 @@
 //! themselves. Not all do, and Matrix has no rule for a reply by itself. So
 //! these are counted here, beside what the SDK counts by the user's rules.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,39 +20,34 @@ use tokio::sync::{Notify, mpsc};
 /// How long a reply may take to be among the room's unread messages.
 const LATE: Duration = Duration::from_secs(30);
 
-/// Those in a room that aren't read yet.
+/// One that isn't read yet.
 struct Missed {
-    /// That the rules don't notify of at all, and that they don't take for a
-    /// mention.
-    unread: u64,
-    mentions: u64,
-    last: Instant,
-    /// The room had unread messages since.
-    counted: bool,
+    id: OwnedEventId,
+    /// The rules notify of it, without taking it for a mention.
+    notified: bool,
+    came: Instant,
+    /// It was among the room's messages, or those unread.
+    seen: bool,
 }
 
 /// Cheap to clone.
 #[derive(Clone, Default)]
 pub struct Replies {
-    missed: Arc<Mutex<HashMap<OwnedRoomId, Missed>>>,
+    missed: Arc<Mutex<HashMap<OwnedRoomId, Vec<Missed>>>>,
     /// Rooms to look at again.
     changed: Arc<Mutex<BTreeSet<OwnedRoomId>>>,
     told: Arc<Notify>,
 }
 
 impl Replies {
-    fn add(&self, room: &RoomId, notified: bool) {
+    fn add(&self, room: &RoomId, id: OwnedEventId, notified: bool) {
         let mut missed = self.missed.lock().unwrap();
-        let missed = missed.entry(room.to_owned()).or_insert(Missed {
-            unread: 0,
-            mentions: 0,
-            last: Instant::now(),
-            counted: false,
+        missed.entry(room.to_owned()).or_default().push(Missed {
+            id,
+            notified,
+            came: Instant::now(),
+            seen: false,
         });
-        missed.unread += u64::from(!notified);
-        missed.mentions += 1;
-        missed.last = Instant::now();
-        missed.counted = false;
         self.changed.lock().unwrap().insert(room.to_owned());
         self.told.notify_one();
     }
@@ -65,21 +60,58 @@ impl Replies {
 
     /// How many notifications and mentions to add to a room's, of which
     /// `messages` are unread.
-    pub fn count(&self, room: &RoomId, messages: u64) -> (u64, u64) {
+    pub async fn count(&self, room: &Room, messages: u64) -> (u64, u64) {
+        if !self.missed.lock().unwrap().contains_key(room.room_id()) {
+            return (0, 0);
+        }
+        let newest = since_read(room).await;
+        self.unread(room.room_id(), messages, newest.as_ref())
+    }
+
+    /// `newest`: the messages after the last one that's read, if known.
+    fn unread(
+        &self,
+        room: &RoomId,
+        messages: u64,
+        newest: Option<&HashSet<OwnedEventId>>,
+    ) -> (u64, u64) {
         let mut all = self.missed.lock().unwrap();
         let Some(missed) = all.get_mut(room) else {
             return (0, 0);
         };
-        if messages > 0 {
-            missed.counted = true;
-            return (missed.unread.min(messages), missed.mentions.min(messages));
-        }
-        // Read, or not counted by the SDK yet.
-        if missed.counted || missed.last.elapsed() > LATE {
+        missed.retain_mut(|reply| {
+            let there = newest.is_some_and(|n| n.contains(&reply.id));
+            // Neither the room's messages nor the SDK's count may have it yet.
+            let settled = reply.seen || reply.came.elapsed() > LATE;
+            reply.seen |= there || (newest.is_none() && messages > 0);
+            // Read on its own, though there may be newer ones that aren't.
+            there || !settled || (messages > 0 && newest.is_none())
+        });
+        let mentions = missed.len() as u64;
+        let unread = missed.iter().filter(|r| !r.notified).count() as u64;
+        if missed.is_empty() {
             all.remove(room);
         }
-        (0, 0)
+        (unread.min(messages), mentions.min(messages))
     }
+}
+
+/// The messages after the last one the user has read, or wrote, on any device.
+/// Nothing if that one isn't among those at hand.
+async fn since_read(room: &Room) -> Option<HashSet<OwnedEventId>> {
+    let me = room.own_user_id();
+    let read = crate::room::last_receipt(room, me).await;
+    let client = room.client();
+    let (cache, _drop) = client.event_cache()?.room(room.room_id()).await.ok()?;
+    let mut newest = HashSet::new();
+    for event in cache.events().await.ok()?.iter().rev() {
+        let Some(id) = event.event_id() else { continue };
+        if Some(id) == read.as_deref() || event.sender().as_deref() == Some(me) {
+            return Some(newest);
+        }
+        newest.insert(id.to_owned());
+    }
+    None
 }
 
 /// What a message is a reply to. Nothing if it isn't one.
@@ -129,21 +161,23 @@ pub async fn follow(client: Client, replies: Replies, viewing: impl Fn(&RoomId) 
                 && let Ok(event) = raw.deserialize_as_unchecked::<Value>()
                 && event["sender"] != room.own_user_id().as_str()
                 && let Some(to) = answers(&event)
+                && let Some(id) = event["event_id"].as_str()
+                && let Ok(id) = EventId::parse(id)
             {
                 let notified = actions.iter().any(Action::should_notify);
-                let _ = tx.send((room, to, notified));
+                let _ = tx.send((room, id, to, notified));
             }
             std::future::ready(())
         },
     );
     let _guard = client.event_handler_drop_guard(handler);
-    while let Some((room, to, notified)) = found.recv().await {
+    while let Some((room, id, to, notified)) = found.recv().await {
         let me = room.own_user_id();
         if !viewing(room.room_id())
             && sender(&room, &to).await.as_deref() == Some(me)
             && wanted(&client, &room).await
         {
-            replies.add(room.room_id(), notified);
+            replies.add(room.room_id(), id, notified);
         }
     }
 }
@@ -173,14 +207,27 @@ mod tests {
     #[test]
     fn until_read() {
         let (replies, room) = (Replies::default(), room_id!("!a:localhost"));
-        replies.add(room, false);
-        replies.add(room, true);
+        let id = |id: &str| EventId::parse(id).unwrap();
+        let set = |ids: &[&str]| ids.iter().map(|i| id(i)).collect::<HashSet<_>>();
+        replies.add(room, id("$a"), false);
+        replies.add(room, id("$b"), true);
         // Before the SDK has counted them.
-        assert_eq!(replies.count(room, 0), (0, 0));
-        assert_eq!(replies.count(room, 5), (1, 2));
-        assert_eq!(replies.count(room, 1), (1, 1));
-        // Read, and then something else.
-        assert_eq!(replies.count(room, 0), (0, 0));
-        assert_eq!(replies.count(room, 1), (0, 0));
+        assert_eq!(replies.unread(room, 0, None), (0, 0));
+        assert_eq!(replies.unread(room, 1, Some(&set(&["$x"]))), (1, 1));
+        assert_eq!(
+            replies.unread(room, 3, Some(&set(&["$a", "$b", "$c"]))),
+            (1, 2)
+        );
+        // As long as it isn't known how far it's read.
+        assert_eq!(replies.unread(room, 5, None), (1, 2));
+        // The first one read, then both, but not what came after them.
+        assert_eq!(replies.unread(room, 2, Some(&set(&["$b", "$c"]))), (0, 1));
+        assert_eq!(replies.unread(room, 1, Some(&set(&["$c"]))), (0, 0));
+        assert_eq!(replies.unread(room, 5, None), (0, 0));
+        // All of it.
+        replies.add(room, id("$d"), false);
+        assert_eq!(replies.unread(room, 1, None), (1, 1));
+        assert_eq!(replies.unread(room, 0, None), (0, 0));
+        assert_eq!(replies.unread(room, 1, None), (0, 0));
     }
 }

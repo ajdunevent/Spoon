@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Spoon\n"
 "Report-Msgid-Bugs-To: https://dev.dunevent.net/aj/Spoon/issues\n"
-"POT-Creation-Date: 2026-12-29 22:55-0600\n"
+"POT-Creation-Date: 2026-12-30 19:00-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,15 +18,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: crates/spoon-daemon/src/account.rs:635
+#: crates/spoon-daemon/src/account.rs:634
 msgid "Another account has this color, or one that looks almost the same"
 msgstr ""
 
-#: crates/spoon-daemon/src/account.rs:652
+#: crates/spoon-daemon/src/account.rs:651
 msgid "Another account has this icon"
 msgstr ""
 
-#: crates/spoon-daemon/src/account.rs:908
+#: crates/spoon-daemon/src/account.rs:907
 #: crates/spoon-daemon/src/encryption.rs:599
 msgid "That’s not the password"
 msgstr ""
@@ -55,7 +55,7 @@ msgstr ""
 msgid "The sign-in took too long"
 msgstr ""
 
-#: crates/spoon-daemon/src/daemon.rs:273 crates/spoon-daemon/src/rooms.rs:1483
+#: crates/spoon-daemon/src/daemon.rs:273 crates/spoon-daemon/src/rooms.rs:1486
 msgid "Not a Matrix ID, like @user:example.org"
 msgstr ""
 
@@ -252,6 +252,7 @@ msgid "{who} started a call"
 msgstr ""
 
 #: crates/spoon-daemon/src/items.rs:382 crates/spoon/src/location.rs:295
+#: crates/spoon/src/plus.rs:90
 msgid "Location"
 msgstr ""
 
@@ -260,11 +261,11 @@ msgid "Picture"
 msgstr ""
 
 #: crates/spoon-daemon/src/items.rs:386 crates/spoon-daemon/src/ring.rs:369
-#: crates/spoon/src/call.rs:1622
+#: crates/spoon/src/call.rs:1622 crates/spoon/src/plus.rs:148
 msgid "Video"
 msgstr ""
 
-#: crates/spoon-daemon/src/items.rs:387
+#: crates/spoon-daemon/src/items.rs:387 crates/spoon/src/plus.rs:157
 msgid "Audio"
 msgstr ""
 
@@ -272,7 +273,7 @@ msgstr ""
 msgid "Sticker"
 msgstr ""
 
-#: crates/spoon-daemon/src/items.rs:389
+#: crates/spoon-daemon/src/items.rs:389 crates/spoon/src/plus.rs:101
 msgid "File"
 msgstr ""
 
@@ -332,25 +333,25 @@ msgstr ""
 msgid "Not a picture"
 msgstr ""
 
-#: crates/spoon-daemon/src/notify.rs:119
+#: crates/spoon-daemon/src/notify.rs:129
 msgid "{count} new message"
 msgid_plural "{count} new messages"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/spoon-daemon/src/notify.rs:124
+#: crates/spoon-daemon/src/notify.rs:134
 msgid "You’re invited to join"
 msgstr ""
 
-#: crates/spoon-daemon/src/notify.rs:158
+#: crates/spoon-daemon/src/notify.rs:168
 msgid "Mark as Read"
 msgstr ""
 
-#: crates/spoon-daemon/src/notify.rs:214
+#: crates/spoon-daemon/src/notify.rs:224
 msgid "New Sign-In"
 msgstr ""
 
-#: crates/spoon-daemon/src/notify.rs:218
+#: crates/spoon-daemon/src/notify.rs:228
 msgid ""
 "{session} signed in to {account}. If that wasn’t you, sign it out in "
 "Preferences."
@@ -419,7 +420,7 @@ msgid "Video call"
 msgstr ""
 
 #: crates/spoon-daemon/src/ring.rs:312 crates/spoon/src/call.rs:1691
-#: crates/spoon/src/chat.rs:342
+#: crates/spoon/src/chat.rs:343
 msgid "Call"
 msgstr ""
 
@@ -450,12 +451,12 @@ msgstr ""
 msgid "You"
 msgstr ""
 
-#: crates/spoon-daemon/src/rooms.rs:1198
+#: crates/spoon-daemon/src/rooms.rs:1201
 msgid "Not a server’s name"
 msgstr ""
 
-#: crates/spoon-daemon/src/rooms.rs:1236 crates/spoon-daemon/src/rooms.rs:1268
-#: crates/spoon-daemon/src/rooms.rs:1282 crates/spoon-daemon/src/rules.rs:182
+#: crates/spoon-daemon/src/rooms.rs:1239 crates/spoon-daemon/src/rooms.rs:1271
+#: crates/spoon-daemon/src/rooms.rs:1285 crates/spoon-daemon/src/rules.rs:182
 msgid "Not a room address, like #room:example.org"
 msgstr ""
 
@@ -517,7 +518,7 @@ msgid "Remove"
 msgstr ""
 
 #: crates/spoon/src/attach.rs:591 crates/spoon/src/attach.rs:601
-#: crates/spoon/src/chat.rs:3151
+#: crates/spoon/src/chat.rs:3150
 msgid "Play"
 msgstr ""
 
@@ -673,93 +674,94 @@ msgstr ""
 msgid "{room} · Sharing your screen"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:584
+#: crates/spoon/src/capture.rs:580
 msgid "The camera is being used by another app."
 msgstr ""
 
-#: crates/spoon/src/capture.rs:586
+#: crates/spoon/src/capture.rs:582
 msgid "Spoon isn’t allowed to use the camera."
 msgstr ""
 
-#: crates/spoon/src/capture.rs:592
+#: crates/spoon/src/capture.rs:588
 msgid "No camera was found."
 msgstr ""
 
-#: crates/spoon/src/capture.rs:594
+#: crates/spoon/src/capture.rs:590
 msgid "The camera didn’t respond."
 msgstr ""
 
-#: crates/spoon/src/capture.rs:596
+#: crates/spoon/src/capture.rs:592
 msgid "The camera couldn’t be started."
 msgstr ""
 
-#: crates/spoon/src/capture.rs:653
+#: crates/spoon/src/capture.rs:649
 msgid "Front Camera"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:654
+#: crates/spoon/src/capture.rs:650
 msgid "Back Camera"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:655
+#: crates/spoon/src/capture.rs:651
 msgid "Camera {n}"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1629 crates/spoon/src/capture.rs:1676
+#: crates/spoon/src/capture.rs:1625 crates/spoon/src/capture.rs:1672
+#: crates/spoon/src/plus.rs:140
 msgid "Take Photo"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1630
+#: crates/spoon/src/capture.rs:1626 crates/spoon/src/plus.rs:149
 msgid "Record Video"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1631
+#: crates/spoon/src/capture.rs:1627
 msgid "Scan Code"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1645
+#: crates/spoon/src/capture.rs:1641
 msgid "Starting the camera…"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1651
+#: crates/spoon/src/capture.rs:1647
 msgid "_Copy Details"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1658
+#: crates/spoon/src/capture.rs:1654
 msgid "Copied"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1662
+#: crates/spoon/src/capture.rs:1658
 msgid "Camera Unavailable"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1677
+#: crates/spoon/src/capture.rs:1673
 msgid "Start Recording"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1704
+#: crates/spoon/src/capture.rs:1700
 msgid "Switch Camera"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1949
+#: crates/spoon/src/capture.rs:1945
 msgid "Stop Recording"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1967
+#: crates/spoon/src/capture.rs:1963
 msgid "Saving…"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:1998
+#: crates/spoon/src/capture.rs:1994
 msgid "Couldn’t save the recording"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:2020
+#: crates/spoon/src/capture.rs:2016
 msgid "Starting…"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:2030 crates/spoon/src/chat.rs:1075
-#: crates/spoon/src/chat.rs:3659 crates/spoon/src/chat.rs:4064
-#: crates/spoon/src/chat.rs:4094 crates/spoon/src/chat.rs:4145
+#: crates/spoon/src/capture.rs:2026 crates/spoon/src/chat.rs:1074
+#: crates/spoon/src/chat.rs:3658 crates/spoon/src/chat.rs:4063
+#: crates/spoon/src/chat.rs:4093 crates/spoon/src/chat.rs:4144
 #: crates/spoon/src/details.rs:540 crates/spoon/src/dialogs.rs:573
 #: crates/spoon/src/dialogs.rs:625 crates/spoon/src/emoji.rs:277
 #: crates/spoon/src/explore.rs:602 crates/spoon/src/keys.rs:180
@@ -771,610 +773,570 @@ msgstr ""
 msgid "_Cancel"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:2035 crates/spoon/src/verify.rs:270
+#: crates/spoon/src/capture.rs:2031 crates/spoon/src/verify.rs:270
 msgid "_Done"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:2063
+#: crates/spoon/src/capture.rs:2059 crates/spoon/src/plus.rs:158
 msgid "Record Audio"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:2126
+#: crates/spoon/src/capture.rs:2122
 msgid "No Microphone"
 msgstr ""
 
-#: crates/spoon/src/capture.rs:2158
+#: crates/spoon/src/capture.rs:2154
 msgid "Recording Stopped"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:305
+#: crates/spoon/src/chat.rs:306
 msgid "_Search Conversation…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:307
+#: crates/spoon/src/chat.rs:308
 msgid "_Pinned Messages…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:310
+#: crates/spoon/src/chat.rs:311
 msgid "Pictures and _Files…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:313
+#: crates/spoon/src/chat.rs:314
 msgid "Conversation _Details…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:315
+#: crates/spoon/src/chat.rs:316
 msgid "Room _Details…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:321
+#: crates/spoon/src/chat.rs:322
 msgid "_Leave Conversation…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:323
+#: crates/spoon/src/chat.rs:324
 msgid "_Leave Room…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:330
+#: crates/spoon/src/chat.rs:331
 msgid "Conversation Menu"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:332
+#: crates/spoon/src/chat.rs:333
 msgid "Room Menu"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:338
+#: crates/spoon/src/chat.rs:339
 msgid "_Voice Call"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:339
+#: crates/spoon/src/chat.rs:340
 msgid "V_ideo Call"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:376
+#: crates/spoon/src/chat.rs:377
 msgid "Newest Messages"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:395
+#: crates/spoon/src/chat.rs:396
 msgid "Cancel"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:410 crates/spoon/src/explore.rs:441
+#: crates/spoon/src/chat.rs:407 crates/spoon/src/explore.rs:441
 msgid "Add"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:431 crates/spoon/src/prefs.rs:168
+#: crates/spoon/src/chat.rs:428 crates/spoon/src/prefs.rs:168
 msgid "Send"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:484
+#: crates/spoon/src/chat.rs:481
 msgid "This room continues in a new one"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:490
+#: crates/spoon/src/chat.rs:487
 msgid "_Go to New Room"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:497
+#: crates/spoon/src/chat.rs:494
 msgid "You’re no longer in this room"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:530
+#: crates/spoon/src/chat.rs:527
 msgid "More…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:535 crates/spoon/src/window.rs:2280
+#: crates/spoon/src/chat.rs:532 crates/spoon/src/window.rs:2280
 msgid "Call in progress"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:536 crates/spoon/src/explore.rs:868
+#: crates/spoon/src/chat.rs:533 crates/spoon/src/explore.rs:868
 msgid "_Join"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:540
+#: crates/spoon/src/chat.rs:537
 msgid "Only this thread is shown"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:541
+#: crates/spoon/src/chat.rs:538
 msgid "Show _All"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1062
+#: crates/spoon/src/chat.rs:1061 crates/spoon/src/plus.rs:73
 msgid "Add Link"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1063
+#: crates/spoon/src/chat.rs:1062
 msgid "Text"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1066
+#: crates/spoon/src/chat.rs:1065
 msgid "Address"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1075 crates/spoon/src/emoji.rs:537
+#: crates/spoon/src/chat.rs:1074 crates/spoon/src/emoji.rs:537
 #: crates/spoon/src/explore.rs:652
 msgid "_Add"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1287 crates/spoon/src/explore.rs:804
+#: crates/spoon/src/chat.rs:1286 crates/spoon/src/explore.rs:804
 msgid "{count} member"
 msgid_plural "{count} members"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/spoon/src/chat.rs:1360
+#: crates/spoon/src/chat.rs:1359
 msgid "Earlier Messages"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1361
+#: crates/spoon/src/chat.rs:1360
 msgid "Go to the room this one continues"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1401
+#: crates/spoon/src/chat.rs:1400
 msgid "_Take Back Request"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1424
+#: crates/spoon/src/chat.rs:1423
 msgid "You’ve asked to join. Someone in the room has to let you in."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1439
+#: crates/spoon/src/chat.rs:1438
 msgid "_Decline"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1440 crates/spoon/src/chat.rs:3661
+#: crates/spoon/src/chat.rs:1439 crates/spoon/src/chat.rs:3660
 msgid "_Accept"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1451
+#: crates/spoon/src/chat.rs:1450
 msgid "Wants to chat with you"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1454
+#: crates/spoon/src/chat.rs:1453
 msgid "You’re invited to join this space, which holds several rooms"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1456
+#: crates/spoon/src/chat.rs:1455
 msgid "You’re invited to join this room"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1499
+#: crates/spoon/src/chat.rs:1498
 msgid "Decline and _Ignore This Person"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1585
+#: crates/spoon/src/chat.rs:1584
 msgid "Can’t Open This Room"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1697
+#: crates/spoon/src/chat.rs:1696
 msgid "Can’t open this thread: {reason}"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1698
+#: crates/spoon/src/chat.rs:1697
 msgid "Can’t go to that message: {reason}"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1920
+#: crates/spoon/src/chat.rs:1919
 msgid "Go to Reply"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:1921
+#: crates/spoon/src/chat.rs:1920
 msgid "Go to the First Reply"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2209
+#: crates/spoon/src/chat.rs:2208
 msgid "Read by {names}"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2339
+#: crates/spoon/src/chat.rs:2338
 msgid "Message Menu"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2435
+#: crates/spoon/src/chat.rs:2434
 msgid "Add Reaction"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2641
+#: crates/spoon/src/chat.rs:2640
 msgid "Not sent: {reason}"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2674
+#: crates/spoon/src/chat.rs:2673
 msgid "edited"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2680
+#: crates/spoon/src/chat.rs:2679
 msgid "Unverified device"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2706
+#: crates/spoon/src/chat.rs:2705
 msgid "Sending: {percent}%"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2717
+#: crates/spoon/src/chat.rs:2716
 msgid "You reported this message"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2728
+#: crates/spoon/src/chat.rs:2727
 msgid "{count} reply"
 msgid_plural "{count} replies"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/spoon/src/chat.rs:2731 crates/spoon/src/chat.rs:3358
+#: crates/spoon/src/chat.rs:2730 crates/spoon/src/chat.rs:3357
 msgid "Thread"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2735
+#: crates/spoon/src/chat.rs:2734
 msgid "Show Only This Thread"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2770
+#: crates/spoon/src/chat.rs:2769
 msgid "Go to Message"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2786
+#: crates/spoon/src/chat.rs:2785
 msgid "Loading…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2816
+#: crates/spoon/src/chat.rs:2815
 msgid "Click to Show"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:2823
+#: crates/spoon/src/chat.rs:2822
 msgid "Hidden Image"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3033 crates/spoon/src/chat.rs:3464
+#: crates/spoon/src/chat.rs:3032 crates/spoon/src/chat.rs:3463
 msgid "Copy Image"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3053 crates/spoon/src/chat.rs:3909
+#: crates/spoon/src/chat.rs:3052 crates/spoon/src/chat.rs:3908
 msgid "Image copied"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3094 crates/spoon/src/player.rs:83
+#: crates/spoon/src/chat.rs:3093 crates/spoon/src/player.rs:83
 msgid "Voice Message"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3126 crates/spoon/src/chat.rs:3450
+#: crates/spoon/src/chat.rs:3125 crates/spoon/src/chat.rs:3449
 #: crates/spoon/src/viewer.rs:350
 msgid "Save As…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3238
+#: crates/spoon/src/chat.rs:3237
 msgid "More Emoji"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3324
+#: crates/spoon/src/chat.rs:3323
 msgid "Try Again"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3341
+#: crates/spoon/src/chat.rs:3340
 msgid "Reply"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3345
+#: crates/spoon/src/chat.rs:3344
 msgid "Replying to {who}: {message}"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3359
+#: crates/spoon/src/chat.rs:3358
 msgid "Reply in Thread"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3367
+#: crates/spoon/src/chat.rs:3366
 msgid "Edit"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3367 crates/spoon/src/chat.rs:3703
+#: crates/spoon/src/chat.rs:3366 crates/spoon/src/chat.rs:3702
 msgid "Editing"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3368
+#: crates/spoon/src/chat.rs:3367
 msgid "Edit Caption"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3368
+#: crates/spoon/src/chat.rs:3367
 msgid "Editing caption"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3369
+#: crates/spoon/src/chat.rs:3368
 msgid "Add Caption"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3369
+#: crates/spoon/src/chat.rs:3368
 msgid "Adding a caption"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3386
+#: crates/spoon/src/chat.rs:3385
 msgid "End Poll"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3398
+#: crates/spoon/src/chat.rs:3397
 msgid "Pin"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3399
+#: crates/spoon/src/chat.rs:3398
 msgid "Unpin"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3415 crates/spoon/src/chat.rs:3458
+#: crates/spoon/src/chat.rs:3414 crates/spoon/src/chat.rs:3457
 #: crates/spoon/src/people.rs:183
 msgid "Copy"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3416
+#: crates/spoon/src/chat.rs:3415
 msgid "Copy Text"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3422
+#: crates/spoon/src/chat.rs:3421
 msgid "Select"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3423 crates/spoon/src/chat.rs:3955
+#: crates/spoon/src/chat.rs:3422 crates/spoon/src/chat.rs:3954
 msgid "Select Text"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3431
+#: crates/spoon/src/chat.rs:3430 crates/spoon/src/plus.rs:72
 msgid "Link"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3432
+#: crates/spoon/src/chat.rs:3431
 msgid "Copy Message Link"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3440
+#: crates/spoon/src/chat.rs:3439
 msgid "Forward"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3449
+#: crates/spoon/src/chat.rs:3448
 msgid "Save"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3459
+#: crates/spoon/src/chat.rs:3458
 msgid "Image"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3472
+#: crates/spoon/src/chat.rs:3471
 msgid "Versions"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3473 crates/spoon/src/chat.rs:4010
+#: crates/spoon/src/chat.rs:3472 crates/spoon/src/chat.rs:4009
 msgid "Earlier Versions"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3482
+#: crates/spoon/src/chat.rs:3481
 msgid "Delete"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3490
+#: crates/spoon/src/chat.rs:3489
 msgid "Direct Message"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3492
+#: crates/spoon/src/chat.rs:3491
 msgid "Mention"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3497 crates/spoon/src/chat.rs:4657
+#: crates/spoon/src/chat.rs:3496 crates/spoon/src/chat.rs:4656
 #: crates/spoon/src/composer.rs:180
 msgid "Message"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3501 crates/spoon/src/composer.rs:49
+#: crates/spoon/src/chat.rs:3500 crates/spoon/src/composer.rs:49
 #: crates/spoon/src/people.rs:163
 msgid "Info"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3511 crates/spoon/src/chat.rs:4080
+#: crates/spoon/src/chat.rs:3510 crates/spoon/src/chat.rs:4079
 #: crates/spoon/src/manage.rs:679
 msgid "Reported"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3515
+#: crates/spoon/src/chat.rs:3514
 msgid "Report"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3585
+#: crates/spoon/src/chat.rs:3584
 msgid "The pinned messages can’t be shown."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3586
+#: crates/spoon/src/chat.rs:3585
 msgid "Pinned Messages"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3592
+#: crates/spoon/src/chat.rs:3591
 msgid "There are no pictures or files among the messages on this device."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3593
+#: crates/spoon/src/chat.rs:3592
 msgid "Pictures and Files"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3626
+#: crates/spoon/src/chat.rs:3625
 msgid "{who}’s identity has changed"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3628
+#: crates/spoon/src/chat.rs:3627
 msgid "The identities of several people have changed"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3643
+#: crates/spoon/src/chat.rs:3642
 msgid ""
 "This happens when someone signs in again after losing their recovery key. It "
 "could also mean that someone else is pretending to be them. If in doubt, ask "
 "them another way, or verify them."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3648
+#: crates/spoon/src/chat.rs:3647
 msgid ""
 "You had verified them, so nothing is sent to them until you accept this or "
 "verify them again."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3653
+#: crates/spoon/src/chat.rs:3652
 msgid "{who}’s Identity Has Changed"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3660 crates/spoon/src/people.rs:213
+#: crates/spoon/src/chat.rs:3659 crates/spoon/src/people.rs:213
 msgid "_Verify…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3881
+#: crates/spoon/src/chat.rs:3880
 msgid "Forward To"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3888
+#: crates/spoon/src/chat.rs:3887
 msgid "Sent to {room}"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3947
+#: crates/spoon/src/chat.rs:3946
 msgid "Copy Selected Text"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3995
+#: crates/spoon/src/chat.rs:3994
 msgid "{when}, as first sent"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:3996
+#: crates/spoon/src/chat.rs:3995
 msgid "{when}, as it is now"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4026 crates/spoon/src/details.rs:285
+#: crates/spoon/src/chat.rs:4025 crates/spoon/src/details.rs:285
 msgid "Link copied"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4051
+#: crates/spoon/src/chat.rs:4050
 msgid "Report Message?"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4054
+#: crates/spoon/src/chat.rs:4053
 msgid ""
 "The admins of {server}, your server, will be told about it. The room’s "
 "moderators won’t."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4059 crates/spoon/src/manage.rs:647
+#: crates/spoon/src/chat.rs:4058 crates/spoon/src/manage.rs:647
 msgid "Reason"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4065 crates/spoon/src/manage.rs:674
+#: crates/spoon/src/chat.rs:4064 crates/spoon/src/manage.rs:674
 msgid "_Report"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4090
+#: crates/spoon/src/chat.rs:4089
 msgid "Delete Message?"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4091
+#: crates/spoon/src/chat.rs:4090
 msgid "It will be deleted for everyone in the room."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4095 crates/spoon/src/emoji.rs:278
+#: crates/spoon/src/chat.rs:4094 crates/spoon/src/emoji.rs:278
 #: crates/spoon/src/manage.rs:733
 msgid "_Delete"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4139
+#: crates/spoon/src/chat.rs:4138
 msgid "Open This Link?"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4141
+#: crates/spoon/src/chat.rs:4140
 msgid "It says {shown}, but goes to {address}"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4145 crates/spoon/src/explore.rs:864
+#: crates/spoon/src/chat.rs:4144 crates/spoon/src/explore.rs:864
 msgid "_Open"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4182
+#: crates/spoon/src/chat.rs:4181
 msgid "{user} copied"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4274 crates/spoon/src/dialogs.rs:365
+#: crates/spoon/src/chat.rs:4273 crates/spoon/src/dialogs.rs:365
 msgid "Encrypted"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4276
+#: crates/spoon/src/chat.rs:4275
 msgid "Only the people in this conversation can read its messages."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4281
+#: crates/spoon/src/chat.rs:4280
 msgid "Not Encrypted"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4283
+#: crates/spoon/src/chat.rs:4282
 msgid "The servers this conversation goes through can read its messages."
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4309
+#: crates/spoon/src/chat.rs:4308
 msgid "_Turn On Encryption…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4552
+#: crates/spoon/src/chat.rs:4551
 msgid "Attach File"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4658
+#: crates/spoon/src/chat.rs:4657
 msgid "Add a caption…"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:4962
-msgid "Choose _File…"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4963
-msgid "_Emoji and Stickers…"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4964
-msgid "Add _Link…"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4965
-msgid "Fo_rmatting"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4967
-msgid "_New Line"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4968
-msgid "Take _Photo…"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4969
-msgid "Record _Video…"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4970
-msgid "Record _Audio…"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4971
-msgid "Send _Location…"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:4972
-msgid "Create _Poll…"
-msgstr ""
-
-#: crates/spoon/src/chat.rs:5084 crates/spoon/src/window.rs:403
+#: crates/spoon/src/chat.rs:5049 crates/spoon/src/window.rs:403
 #: crates/spoon/src/window.rs:415
 msgid "New"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:5132
+#: crates/spoon/src/chat.rs:5097
 msgid "Today"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:5133
+#: crates/spoon/src/chat.rs:5098
 msgid "Yesterday"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:5134
+#: crates/spoon/src/chat.rs:5099
 msgid "%A, %B %-e"
 msgstr ""
 
-#: crates/spoon/src/chat.rs:5135
+#: crates/spoon/src/chat.rs:5100
 msgid "%B %-e, %Y"
 msgstr ""
 
@@ -1469,7 +1431,8 @@ msgid "Banned People"
 msgstr ""
 
 #: crates/spoon/src/details.rs:257 crates/spoon/src/emoji.rs:134
-#: crates/spoon/src/emoji.rs:637 crates/spoon/src/prefs.rs:635
+#: crates/spoon/src/emoji.rs:637 crates/spoon/src/plus.rs:112
+#: crates/spoon/src/prefs.rs:635
 msgid "Emoji and Stickers"
 msgstr ""
 
@@ -2057,11 +2020,11 @@ msgstr ""
 msgid "In encrypted rooms, only the messages on this device are searched"
 msgstr ""
 
-#: crates/spoon/src/format.rs:23
+#: crates/spoon/src/format.rs:23 crates/spoon/src/plus.rs:256
 msgid "Italics"
 msgstr ""
 
-#: crates/spoon/src/format.rs:24
+#: crates/spoon/src/format.rs:24 crates/spoon/src/plus.rs:257
 msgid "Bold"
 msgstr ""
 
@@ -2069,11 +2032,11 @@ msgstr ""
 msgid "Strikethrough"
 msgstr ""
 
-#: crates/spoon/src/format.rs:26
+#: crates/spoon/src/format.rs:26 crates/spoon/src/plus.rs:259
 msgid "Spoiler"
 msgstr ""
 
-#: crates/spoon/src/format.rs:27
+#: crates/spoon/src/format.rs:27 crates/spoon/src/plus.rs:260
 msgid "Code"
 msgstr ""
 
@@ -2081,11 +2044,11 @@ msgstr ""
 msgid "Code Block"
 msgstr ""
 
-#: crates/spoon/src/format.rs:32
+#: crates/spoon/src/format.rs:32 crates/spoon/src/plus.rs:262
 msgid "Quote"
 msgstr ""
 
-#: crates/spoon/src/format.rs:33
+#: crates/spoon/src/format.rs:33 crates/spoon/src/plus.rs:263
 msgid "List"
 msgstr ""
 
@@ -2211,7 +2174,7 @@ msgstr ""
 msgid "_Send Location"
 msgstr ""
 
-#: crates/spoon/src/location.rs:128
+#: crates/spoon/src/location.rs:128 crates/spoon/src/plus.rs:91
 msgid "Send Location"
 msgstr ""
 
@@ -2575,7 +2538,7 @@ msgstr ""
 msgid "Flags"
 msgstr ""
 
-#: crates/spoon/src/panel.rs:113
+#: crates/spoon/src/panel.rs:113 crates/spoon/src/plus.rs:111
 msgid "Emoji"
 msgstr ""
 
@@ -2695,6 +2658,47 @@ msgstr ""
 
 #: crates/spoon/src/people.rs:403
 msgid "{user} · {role}"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:63
+msgid "Format"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:64
+msgid "Capture"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:81
+msgid "Poll"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:82
+msgid "Create Poll"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:102
+msgid "Choose File"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:121 crates/spoon/src/plus.rs:122
+#: crates/spoon/src/prefs.rs:168
+msgid "New Line"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:139
+msgid "Photo"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:258
+msgid "Strike"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:261
+msgid "Block"
+msgstr ""
+
+#: crates/spoon/src/plus.rs:264
+msgid "Numbers"
 msgstr ""
 
 #: crates/spoon/src/poll.rs:61
@@ -2817,10 +2821,6 @@ msgstr ""
 
 #: crates/spoon/src/prefs.rs:151
 msgid "Your server looks the pages up, so it learns which links you see"
-msgstr ""
-
-#: crates/spoon/src/prefs.rs:168
-msgid "New Line"
 msgstr ""
 
 #: crates/spoon/src/prefs.rs:171

@@ -27,6 +27,7 @@ use crate::panel::{Liked, Panel, Pick};
 use crate::parts;
 use crate::people::{self, Person};
 use crate::player::Playable;
+use crate::plus::{Offers, Plus};
 use crate::rich::{Rich, no_hyphens};
 use crate::typing::{Later, Typers, TypingRow};
 use crate::util::{flag, load_avatar, load_picture, number, size, spinner, text, texture};
@@ -401,12 +402,8 @@ impl Chat {
         let mode_bar = gtk::Revealer::builder().child(&mode_box).build();
 
         let composer = Composer::new();
-        let attach_menu = gio::Menu::new();
-        fill_attach_menu(&attach_menu, (false, false, true, true));
         let attach = gtk::MenuButton::builder()
-            .icon_name("list-add-symbolic")
             .direction(gtk::ArrowType::Up)
-            .menu_model(&attach_menu)
             .tooltip_text(gettext("Add"))
             .valign(gtk::Align::End)
             .css_classes(["flat", "circular", "composer-button", "add-button"])
@@ -637,7 +634,7 @@ impl Chat {
         this.show_attached();
         this.files.restore();
         this.make_finder(&view);
-        this.connect(&attach, &attach_menu, &send, &mode_close);
+        this.connect(&attach, &send, &mode_close);
         let weak = Rc::downgrade(&this);
         to_new.connect_clicked(move |button| {
             if let Some(this) = weak.upgrade() {
@@ -655,7 +652,6 @@ impl Chat {
     fn connect(
         self: &Rc<Self>,
         attach: &gtk::MenuButton,
-        attach_menu: &gio::Menu,
         send: &gtk::Button,
         mode_close: &gtk::Button,
     ) {
@@ -751,24 +747,27 @@ impl Chat {
         self.page.insert_action_group("attach", Some(&share));
         // Whether there's a camera and a microphone, now and whenever the
         // menu opens: a headset may be plugged in meanwhile.
-        let (menu, shown) = (
-            attach_menu.clone(),
-            Rc::new(Cell::new((false, false, true, true))),
-        );
+        let plus = Plus::new(attach);
+        plus.offer(Offers {
+            camera: false,
+            microphone: false,
+            markdown: true,
+            new_line: true,
+        });
         let weak = Rc::downgrade(self);
         let check = move || {
-            let (menu, shown) = (menu.clone(), shown.clone());
+            let plus = plus.clone();
             let window = weak.upgrade().and_then(|this| this.window());
-            let (markdown, sends) = window.map_or((true, true), |w| {
+            let (markdown, new_line) = window.map_or((true, true), |w| {
                 (w.markdown.get(), !w.enter_new_line.get())
             });
             glib::spawn_future_local(async move {
-                let camera = capture::has_camera().await;
-                let microphone = capture::has_microphone().await != Some(false);
-                let now = (camera, microphone, markdown, sends);
-                if shown.replace(now) != now {
-                    fill_attach_menu(&menu, now);
-                }
+                plus.offer(Offers {
+                    camera: capture::has_camera().await,
+                    microphone: capture::has_microphone().await != Some(false),
+                    markdown,
+                    new_line,
+                });
             });
         };
         check();
@@ -4947,40 +4946,6 @@ impl Chat {
         glib::timeout_add_local_once(Duration::from_millis(1500), move || {
             row.remove_css_class("found");
         });
-    }
-}
-
-/// Where a message is in the list, by its ID.
-/// What the message box's plus offers: a file, or something made now. Whether
-/// there's a camera and a microphone, and if it's Markdown and Enter sends.
-fn fill_attach_menu(
-    menu: &gio::Menu,
-    (camera, microphone, markdown, sends): (bool, bool, bool, bool),
-) {
-    menu.remove_all();
-    let all = [
-        (true, gettext("Choose _File…"), "attach.file"),
-        (true, gettext("_Emoji and Stickers…"), "attach.emoji"),
-        (markdown, gettext("Add _Link…"), "attach.link"),
-        (markdown, gettext("Fo_rmatting"), ""),
-        // For keyboards on the screen, which have no Shift+Enter.
-        (sends, gettext("_New Line"), "attach.new-line"),
-        (camera, gettext("Take _Photo…"), "attach.photo"),
-        (camera, gettext("Record _Video…"), "attach.video"),
-        (microphone, gettext("Record _Audio…"), "attach.audio"),
-        (true, gettext("Send _Location…"), "attach.location"),
-        (true, gettext("Create _Poll…"), "attach.poll"),
-    ];
-    for (there, label, action) in all {
-        if there && action.is_empty() {
-            let kinds = gio::Menu::new();
-            for (action, label, _) in format::all() {
-                kinds.append(Some(&label), Some(&format!("attach.{action}")));
-            }
-            menu.append_submenu(Some(&label), &kinds);
-        } else if there {
-            menu.append(Some(&label), Some(action));
-        }
     }
 }
 

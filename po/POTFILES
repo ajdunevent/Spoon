@@ -33,6 +33,7 @@ crates/spoon/src/manage.rs
 crates/spoon/src/panel.rs
 crates/spoon/src/people.rs
 crates/spoon/src/player.rs
+crates/spoon/src/plus.rs
 crates/spoon/src/poll.rs
 crates/spoon/src/prefs.rs
 crates/spoon/src/profile.rs

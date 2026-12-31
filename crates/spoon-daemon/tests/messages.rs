@@ -3,6 +3,8 @@
 mod common;
 
 use matrix_sdk::config::SyncSettings;
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use std::io::Read;
 use std::time::{Duration, Instant};
@@ -533,7 +535,7 @@ async fn notifications_come_and_go() {
         .upload_avatar(&mime::IMAGE_PNG, square.to_vec())
         .await
         .unwrap();
-    other_device(&url, "fin").await;
+    let fin_elsewhere = other_device(&url, "fin").await;
     let (eva, eva_path) = signed_in(&url, "eva").await;
     let (fin, fin_path) = signed_in(&url, "fin").await;
     let id = eva
@@ -624,6 +626,35 @@ async fn notifications_come_and_go() {
     })
     .await;
 
+    // Read while there was no daemon, which had been killed.
+    ours.send("Never mind", "", &[]).await.unwrap();
+    let shown = wait_for("another", || async {
+        portal.0.lock().unwrap().pop().filter(|(_, n)| n.is_some())
+    })
+    .await;
+    let dir = fin.killed().await;
+    let last = wait_message(&ours, "Never mind", |i| text(i, "state") == "sent").await;
+    fin_elsewhere.sync_once(SyncSettings::new()).await.unwrap();
+    let there = fin_elsewhere.get_room(&room_id).unwrap();
+    let last = matrix_sdk::ruma::EventId::parse(text(&last, "id")).unwrap();
+    let (kind, thread) = (ReceiptType::Read, ReceiptThread::Unthreaded);
+    there.send_single_receipt(kind, thread, last).await.unwrap();
+    let fin = TestDaemon::start_on(dir).await;
+    let portal = Portal::default();
+    let server = fin.bus.object_server();
+    let path = "/org/freedesktop/portal/desktop";
+    server.at(path, portal.clone()).await.unwrap();
+    let name = "org.freedesktop.portal.Desktop";
+    fin.bus.request_name(name).await.unwrap();
+    wait_for("it to go all the same", || async {
+        let calls = portal.0.lock().unwrap();
+        let gone = calls.iter().any(|(id, n)| *id == shown.0 && n.is_none());
+        gone.then_some(())
+    })
+    .await;
+    let daemon = fin.daemon().await;
+    let theirs = fin.open(&fin_path, &id).await;
+
     // In front of the user: none.
     portal.0.lock().unwrap().clear();
     fin.bus.request_name(spoon_dbus::APP_ID).await.unwrap();
@@ -656,7 +687,7 @@ async fn notifications_come_and_go() {
 #[tokio::test]
 async fn replies_are_mentions() {
     let Some(url) = server() else { return };
-    other_device(&url, "pia").await;
+    let elsewhere = other_device(&url, "pia").await;
     let quin = other_device(&url, "quin").await;
     let (pia, path) = signed_in(&url, "pia").await;
     let rooms = pia.rooms(&path).await;
@@ -727,7 +758,27 @@ async fn replies_are_mentions() {
     has("six", 1, 1).await;
     room.mark_read("").await.unwrap();
     has("six", 0, 0).await;
+
+    // Read on another device, while something newer is still unread.
+    rooms.set_notify(&id, "mentions").await.unwrap();
+    let eight = say("eight", &mine, false).await;
+    has("eight", 1, 1).await;
+    say("nine", "", false).await;
+    has("nine", 1, 1).await;
+    elsewhere.sync_once(SyncSettings::new()).await.unwrap();
+    let there = elsewhere.get_room(&room_id).unwrap();
+    let eight = matrix_sdk::ruma::EventId::parse(eight).unwrap();
+    let (kind, thread) = (ReceiptType::Read, ReceiptThread::Unthreaded);
+    there
+        .send_single_receipt(kind, thread, eight)
+        .await
+        .unwrap();
+    has("nine", 0, 0).await;
+    say("ten", &mine, false).await;
+    has("ten", 1, 1).await;
+
     rooms.set_notify(&id, "mute").await.unwrap();
+    room.mark_read("").await.unwrap();
     say("seven", &mine, false).await;
     has("seven", 0, 0).await;
 

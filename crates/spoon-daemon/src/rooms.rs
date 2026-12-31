@@ -86,7 +86,7 @@ pub struct Summary {
     children: Vec<String>,
     encryption: &'static str,
     members: u64,
-    messages: u64,
+    pub messages: u64,
     pub unread: u64,
     mentions: u64,
     marked_unread: bool,
@@ -511,7 +511,10 @@ impl RoomList {
                     .get(&id)
                     .cloned()
                     .unwrap_or_default();
-                let (unread, mentions) = self.replies.count(&id, now.messages);
+                let (unread, mentions) = match client.get_room(&id) {
+                    Some(room) => self.replies.count(&room, now.messages).await,
+                    None => (0, 0),
+                };
                 now.unread += unread;
                 now.mentions += mentions;
                 let rings = self.rings.lock().unwrap();

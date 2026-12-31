@@ -192,7 +192,7 @@ impl Account {
             account: path.to_string(),
             shown: Arc::default(),
         };
-        notifier.recall(list.ids());
+        notifier.recall(&list);
         notify::account_came();
         tasks.spawn(crate::rooms::refill(client.clone()));
         tasks.spawn(crate::rooms::follow_typing(
@@ -305,7 +305,6 @@ impl Account {
             self.sync.abort();
         }
         self.tasks.shutdown().await;
-        self.notifier.remember();
         notify::account_went();
         close_all(&self.bus, &self.open).await;
         let server = self.bus.object_server();

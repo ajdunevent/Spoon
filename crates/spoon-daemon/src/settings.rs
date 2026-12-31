@@ -234,27 +234,32 @@ impl Settings {
         });
     }
 
-    /// Keeps which rooms have a notification showing.
-    pub fn remember_shown<'a>(&self, user: &str, rooms: impl Iterator<Item = &'a String>) {
-        let shown: Vec<_> = rooms.map(|room| alias(user, room)).collect();
-        if !shown.is_empty() {
-            self.change(|values| values.shown.extend(shown));
+    /// Keeps that a room has a notification, or hasn't one any more. At once:
+    /// the daemon may be killed, and the notification stays.
+    pub fn set_shown(&self, user: &str, room: &str, on: bool) {
+        let room = alias(user, room);
+        if self.values.lock().unwrap().shown.contains(&room) == on {
+            return;
         }
-    }
-
-    /// Those of `rooms` that had one, which is then forgotten.
-    pub fn recall_shown(&self, user: &str, mut rooms: Vec<String>) -> Vec<String> {
-        let shown = self.values.lock().unwrap().shown.clone();
-        if shown.is_empty() {
-            return Vec::new();
-        }
-        rooms.retain(|room| shown.contains(&alias(user, room)));
         self.change(|values| {
-            for room in &rooms {
-                values.shown.remove(&alias(user, room));
+            if on {
+                values.shown.insert(room);
+            } else {
+                values.shown.remove(&room);
             }
         });
+    }
+
+    /// Those of `rooms` that have one, from this daemon or the one before.
+    pub fn shown(&self, user: &str, mut rooms: Vec<String>) -> Vec<String> {
+        let values = self.values.lock().unwrap();
+        rooms.retain(|room| values.shown.contains(&alias(user, room)));
         rooms
+    }
+
+    /// They were all taken back.
+    pub fn forget_shown(&self) {
+        self.change(|values| values.shown.clear());
     }
 
     /// Whether others in a room see when the user is writing.

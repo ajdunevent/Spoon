@@ -161,6 +161,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(update::watch(connection.clone(), accounts.clone(), present));
     tokio::spawn(wake::keep_status(connection.clone(), accounts.clone()));
     // Without Run in Background, closing the window ends the daemon too.
+    let kept = settings.clone();
     tokio::spawn(async move {
         while window.changed().await.is_ok() {
             if !*window.borrow_and_update() && !settings.get().run_in_background {
@@ -181,7 +182,7 @@ async fn main() -> anyhow::Result<()> {
         std::process::exit(0);
     });
     if quits && !followed.load(Ordering::Relaxed) {
-        notify::clear(&connection).await;
+        notify::clear(&connection, &kept).await;
     }
     // First, so that no window takes this for a daemon without accounts.
     let _ = server.remove::<daemon::Daemon, _>(ROOT_PATH).await;

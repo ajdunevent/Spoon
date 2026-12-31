@@ -56,6 +56,16 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.8" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Opening a chat no longer touches the sound hardware, which could silence the microphone of some phones for every app</li>
+          <li>What the + button opens is now a grid, where Format and Capture unfold into more</li>
+          <li>Notifications go away once you’ve read the message on another device, also when something newer is unread or Spoon was closed from outside</li>
+          <li>The winner of a poll has its check mark again</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.7" date="2026-12-29">
       <description>
         <ul>

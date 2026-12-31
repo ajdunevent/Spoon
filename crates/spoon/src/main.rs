@@ -34,6 +34,7 @@ mod panel;
 mod parts;
 mod people;
 mod player;
+mod plus;
 mod poll;
 mod prefs;
 mod profile;

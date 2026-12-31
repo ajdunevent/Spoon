@@ -85,7 +85,7 @@ pub fn card(m: &Dict, vote: impl Fn(Vec<String>) + 'static) -> gtk::Box {
             .build();
         let all = crate::beside::beside(&line, 8, gtk::Align::Start, true);
         let mark = match (ended && answer.votes == most && most > 0, answer.mine) {
-            (true, _) => "emblem-default-symbolic",
+            (true, _) => "poll-winner-symbolic",
             (_, true) => "object-select-symbolic",
             _ => "",
         };

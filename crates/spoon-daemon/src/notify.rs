@@ -48,31 +48,41 @@ impl Notifier {
             .collect()
     }
 
-    /// Keeps which notifications are showing for the next daemon: they stay
-    /// when this one ends.
-    pub fn remember(&self) {
-        // Unless they were all taken back.
-        if SHOWING.lock().unwrap().over {
-            return;
-        }
+    /// Whether a room has one, also for the next daemon: they stay when this
+    /// one ends, in whatever way.
+    fn set_shown(&self, room: &str, on: bool) -> bool {
+        let changed = {
+            let mut shown = self.shown.lock().unwrap();
+            match on {
+                true => shown.insert(room.to_owned()),
+                false => shown.remove(room),
+            }
+        };
         let me = self.client.user_id().map_or("", |u| u.as_str());
-        let shown = self.shown.lock().unwrap();
-        self.settings.remember_shown(me, shown.iter());
+        self.settings.set_shown(me, room, on);
+        changed
     }
 
     /// Takes over those left showing by the daemon before.
-    pub fn recall(&self, rooms: Vec<String>) {
+    pub fn recall(&self, list: &RoomList) {
         let me = self.client.user_id().map_or("", |u| u.as_str());
-        let left = self.settings.recall_shown(me, rooms);
+        let left = self.settings.shown(me, list.ids());
         let ids = left.iter().map(|room| self.id(room));
         SHOWING.lock().unwrap().ids.extend(ids);
-        self.shown.lock().unwrap().extend(left);
+        self.shown.lock().unwrap().extend(left.iter().cloned());
+        for room in left {
+            let now = list.get(&room);
+            if now.is_none_or(|r| r.messages == 0 && r.membership != "invited") {
+                self.withdraw(&room);
+            }
+        }
     }
 
     /// Takes back those of an account that's being removed.
     pub async fn withdraw_all(&self) {
-        let rooms = std::mem::take(&mut *self.shown.lock().unwrap());
+        let rooms = self.shown.lock().unwrap().clone();
         for room in rooms {
+            self.set_shown(&room, false);
             remove(&self.bus, &self.id(&room)).await;
         }
     }
@@ -85,7 +95,7 @@ impl Notifier {
             if self.activity.is_viewing(&self.account, room) {
                 return;
             }
-            self.shown.lock().unwrap().insert(room.to_owned());
+            self.set_shown(room, true);
             let (this, list, room) = (self.clone(), list.clone(), room.to_owned());
             let working = update::working();
             tokio::spawn(async move {
@@ -99,7 +109,7 @@ impl Notifier {
     }
 
     pub fn withdraw(&self, room: &str) {
-        if !self.shown.lock().unwrap().remove(room) {
+        if !self.set_shown(room, false) {
             return;
         }
         let (bus, id) = (self.bus.clone(), self.id(room));
@@ -282,7 +292,8 @@ pub async fn remove(bus: &zbus::Connection, id: &str) {
 }
 
 /// Takes all of them back, as Spoon quits: they'd look as if it still ran.
-pub async fn clear(bus: &zbus::Connection) {
+pub async fn clear(bus: &zbus::Connection, settings: &Settings) {
+    settings.forget_shown();
     let ids = {
         let mut showing = SHOWING.lock().unwrap();
         showing.over = true;

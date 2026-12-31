@@ -11,6 +11,11 @@
     <file>icons/scalable/actions/mention-symbolic.svg</file>
     <file>icons/scalable/actions/person-i-symbolic.svg</file>
     <file>icons/scalable/actions/poll-end-symbolic.svg</file>
+    <file>icons/scalable/actions/capture-symbolic.svg</file>
+    <file>icons/scalable/actions/poll-symbolic.svg</file>
+    <file>icons/scalable/actions/new-line-symbolic.svg</file>
+    <file>icons/scalable/actions/code-symbolic.svg</file>
+    <file>icons/scalable/actions/poll-winner-symbolic.svg</file>
     <file>icons/scalable/actions/replied-ours-symbolic.svg</file>
     <file>icons/scalable/actions/replied-symbolic.svg</file>
     <file>icons/scalable/actions/unpin-symbolic.svg</file>
